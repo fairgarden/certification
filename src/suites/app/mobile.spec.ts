@@ -1,4 +1,5 @@
-import { devices, expect, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { fitProblems, PHONE } from '../../checks.ts'
 import { eachPageEitherWay, expectNone, smallTargets } from '../../pages.ts'
 import { answerConsent, arriveAt, consentFor, newPerson, settleIn } from '../../people.ts'
 import { tagOf } from '../../requirements.ts'
@@ -6,16 +7,7 @@ import { certified } from '../../running.ts'
 
 const app = certified()
 
-const { defaultBrowserType: _, ...phone } = devices['Pixel 7']
-test.use({
-  ...phone,
-  // A narrow one, still common. The screen as well as the page, which is
-  // wider than it when it has no viewport of the device's width.
-  viewport: { width: 360, height: 740 },
-  screen: { width: 360, height: 740 },
-  // As Android says it is a web view in some other app, which has no tabs.
-  userAgent: phone.userAgent.replace('Chrome/', 'Version/4.0 Chrome/').replace('; Pixel 7', '; Pixel 7; wv'),
-})
+test.use(PHONE)
 
 test.describe('mobile', { tag: tagOf('mobile') }, () => {
   test('fits a phone, and can be zoomed', async ({ page, browser }) => {
@@ -24,16 +16,7 @@ test.describe('mobile', { tag: tagOf('mobile') }, () => {
     await settleIn(page, app)
     const problems = new Set<string>()
     await eachPageEitherWay(page, browser, app, async (opened, { url }) => {
-      const viewport = await opened.evaluate(
-        () => document.querySelector<HTMLMetaElement>('meta[name=viewport]')?.content ?? ''
-      )
-      if (!/width\s*=\s*device-width/.test(viewport)) problems.add(`${url} has no viewport of the device’s width`)
-      const most = /maximum-scale\s*=\s*([\d.]+)/.exec(viewport)
-      if (/user-scalable\s*=\s*(no|0)/.test(viewport) || (most && Number(most[1]) < 2)) {
-        problems.add(`${url} cannot be zoomed`)
-      }
-      const over = await opened.evaluate(() => document.scrollingElement!.scrollWidth - screen.width)
-      if (over > 1) problems.add(`${url} is ${over}px wider than the screen`)
+      for (const problem of await fitProblems(opened)) problems.add(`${url} ${problem}`)
     })
     expectNone(problems, 'It does not fit a phone')
   })

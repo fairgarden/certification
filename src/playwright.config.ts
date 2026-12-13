@@ -22,7 +22,9 @@ export default defineConfig({
   reporter: [['list'], [path.join(import.meta.dirname, 'reporter.js')]],
   timeout: 90_000,
   expect: { timeout: 10_000 },
-  use: { trace: 'retain-on-failure' },
+  // Without a limit of its own, a button that never comes is waited for until
+  // the test runs out, and said to be slow rather than missing.
+  use: { trace: 'retain-on-failure', actionTimeout: 15_000, navigationTimeout: 30_000 },
   projects: [{ name: deployment.mode, use: { ...devices['Desktop Chrome'] } }],
   // One after another, so each finds the ones before it up.
   webServer: deployment.servers.map(({ name, command, cwd, env, ready }) => ({

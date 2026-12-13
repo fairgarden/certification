@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page, type Response } from '@playwright/test'
+import { expect, test, type Browser, type Page, type Request, type Response } from '@playwright/test'
 import { ATTRIBUTION } from './requirements.ts'
 import type { App } from './deployment.ts'
 import { PARTIAL } from './handover.ts'
@@ -9,8 +9,11 @@ import { isAt } from './people.ts'
 /** Enough to find a forgotten page, and few enough to finish. The report says when there were more. */
 export const MOST_PAGES = 40
 
+/** A service with pages to look at: an app, or the id service. */
+export type Site = Pick<App, 'url' | 'pages' | 'memberPages' | 'signIn' | 'callback' | 'signOut'>
+
 /** Where one of its pages is, as a browser writes it. */
-export const pageAt = (app: App, path: string): string => new URL(`${app.url}${path === '/' ? '' : path}`).href
+export const pageAt = (app: Site, path: string): string => new URL(`${app.url}${path === '/' ? '' : path}`).href
 
 /** That nothing was found, or else a list of it, in the words the report gives to whoever made the app. */
 export const expectNone = (found: Iterable<string>, what: string): void => {
@@ -19,7 +22,7 @@ export const expectNone = (found: Iterable<string>, what: string): void => {
 }
 
 /** Where no page is, and a visit does something. */
-const isAction = (app: App, url: URL): boolean =>
+const isAction = (app: Site, url: URL): boolean =>
   [app.signIn, app.callback, app.signOut.path].some((path) => url.pathname === new URL(pageAt(app, path)).pathname)
 
 /** A page that was opened, and what the server said to the request for it. */
@@ -28,15 +31,43 @@ export interface Opened {
   response: Response
 }
 
+/** How long nothing new has to have happened for, and how long to wait for that. */
+const QUIET = 400
+const ENOUGH = 5_000
+
+/** Fetched in case somebody goes there next. Nothing waits for it, and what does the fetching may never read it. */
+const isAhead = (request: Request): boolean => {
+  const headers = request.headers()
+  return headers['next-router-prefetch'] !== undefined || /prefetch/.test(headers['sec-purpose'] ?? headers.purpose ?? '')
+}
+
 /**
  * Open an address and let it settle: it may go somewhere else by itself once
  * it has loaded. A page that is never quiet, as one that polls is not, is
  * taken as it is after a few seconds.
  */
 export const open = async (page: Page, url: string): Promise<Opened> => {
-  const response = await page.goto(url)
-  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
-  return { url, response: response! }
+  const waiting = new Set<Request>()
+  let last = Date.now()
+  const begun = (request: Request) => {
+    if (isAhead(request)) return
+    waiting.add(request)
+    last = Date.now()
+  }
+  const over = (request: Request) => {
+    if (waiting.delete(request)) last = Date.now()
+  }
+  page.on('request', begun).on('requestfinished', over).on('requestfailed', over)
+  try {
+    const response = await page.goto(url)
+    for (const until = Date.now() + ENOUGH; Date.now() < until; ) {
+      if (waiting.size === 0 && Date.now() - last >= QUIET) break
+      await page.waitForTimeout(50)
+    }
+    return { url, response: response! }
+  } finally {
+    page.off('request', begun).off('requestfinished', over).off('requestfailed', over)
+  }
 }
 
 /**
@@ -47,7 +78,7 @@ export const open = async (page: Page, url: string): Promise<Opened> => {
  */
 export const eachPage = async (
   page: Page,
-  app: App,
+  app: Site,
   look: (opened: Opened) => Promise<void>,
   { memberPages = false, extra = [] }: { memberPages?: boolean; extra?: string[] } = {}
 ): Promise<string[]> => {
@@ -92,7 +123,7 @@ export const eachPage = async (
 export const eachPageEitherWay = async (
   page: Page,
   browser: Browser,
-  app: App,
+  app: Site,
   look: (page: Page, opened: Opened, who: 'signed in' | 'signed out') => Promise<void>,
   options: { extra?: string[] } = {}
 ): Promise<void> => {
