@@ -12,7 +12,8 @@ Everyone in the tests is new, and signs up through the id service's own pages.
 
 ## Signing in
 
-- Each service sends people to the id service it was given, and is known there.
+- Each service asks the id service ahead of the browser, and is known there.
+- Each is known by keys that nobody else has.
 - Someone new goes from members to an account and back, in the language they
   picked.
 - Someone signs in once, and other services only ask what to share.
@@ -30,6 +31,7 @@ Harvest wants to know of it, and the id service asks the person.
 - Harvest learns nothing of someone who is not a member.
 - Harvest sees what members says now, not what it said when they signed in.
 - Access taken back at the id service is gone at once.
+- A token that leaks is of no use without the key it was given to.
 - A token from the id service is only good for what it was made for.
 
 ## One account

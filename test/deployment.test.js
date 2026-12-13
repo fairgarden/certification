@@ -67,7 +67,9 @@ test('modular: each app has a domain of its own, and is told where the others ar
   assert.equal(idServer.env.FG_ID_SERVICE_MEMBERS_URL, members.url)
   assert.equal(idServer.env.FG_ID_SERVICE_MEMBERS_CLAIMS, 'membership')
   assert.equal(membersServer.env.FG_MEMBERS_ID_URL, id.url)
-  assert.equal(membersServer.env.FG_MEMBERS_CLIENT_SECRET, idServer.env.FG_ID_SERVICE_MEMBERS_SECRET)
+  // Each has a secret to encrypt its keys with, and they share none.
+  assert.notEqual(membersServer.env.FG_MEMBERS_SECRET, idServer.env.FG_ID_SECRET)
+  assert.deepEqual(Object.keys(idServer.env).filter((name) => /^FG_ID_SERVICE_.*SECRET/.test(name)), [])
 })
 
 test('monolith: one server, told only what it cannot work out', () => {
@@ -77,11 +79,10 @@ test('monolith: one server, told only what it cannot work out', () => {
   assert.deepEqual(servers.map(({ name }) => name), ['monolith', 'harvest'])
   const { env } = servers[0]
   assert.equal(env.FG_ID_URL, 'http://garden.localhost:3200')
-  assert.ok(env.FG_ID_SERVICE_MEMBERS_SECRET)
+  assert.ok(env.FG_ID_SECRET && env.FG_MEMBERS_SECRET)
   // As `pnpm dist env setup` leaves a monolith: it enrols what it mounts by itself.
-  for (const name of ['FG_ID_SERVICE_MEMBERS_URL', 'FG_MEMBERS_ID_URL', 'FG_MEMBERS_CLIENT_SECRET']) {
-    assert.equal(env[name], undefined, name)
-  }
+  assert.equal(env.FG_MEMBERS_ID_URL, undefined)
+  assert.deepEqual(Object.keys(env).filter((name) => name.startsWith('FG_ID_SERVICE_MEMBERS')), [])
 })
 
 test('an app with a server of its own is enrolled, and started, in either', () => {
@@ -95,10 +96,25 @@ test('an app with a server of its own is enrolled, and started, in either', () =
       [app.url, id.url, 'basic']
     )
     const { env } = servers[0]
-    assert.equal(env.FG_ID_SERVICE_EVENTS_REDIRECT_URIS, `${app.url}/auth/callback`)
+    assert.equal(env.FG_ID_SERVICE_EVENTS_URL, app.url)
     // Its claims reviews go by way of Harvest, which passes them on.
     assert.equal(env.FG_ID_SERVICE_EVENTS_CLAIMS_ENDPOINT, `${harvest.url}/relay`)
     assert.equal(servers.find(({ name }) => name === 'harvest').env.RELAY_TO, `${app.url}/api/v1alpha1/claimsreviews`)
+  }
+})
+
+test('the id service is told of what an app has somewhere unusual, and of nothing else', () => {
+  const unusual = { callback: '/oidc/done', jwks: '/keys.json' }
+  for (const [mode, changes] of [
+    ['modular', { start: 'events' }],
+    ['monolith', { start: 'events' }],
+    ['modular', { module: '@acme/events' }],
+    ['monolith', { module: '@acme/events' }],
+  ]) {
+    const named = (app) => [app.servers[0].env.FG_ID_SERVICE_EVENTS_REDIRECT_URIS, app.servers[0].env.FG_ID_SERVICE_EVENTS_JWKS_URI]
+    assert.deepEqual(named(compose(mode, candidate(changes))), [undefined, undefined])
+    const moved = compose(mode, candidate({ ...changes, ...unusual }))
+    assert.deepEqual(named(moved), [`${moved.app.url}/oidc/done`, `${moved.app.url}/keys.json`], mode)
   }
 })
 

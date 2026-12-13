@@ -18,7 +18,8 @@ import { deployment } from '../../running.ts'
 
 const { id, members, harvest } = deployment
 
-test('each service sends people to the id service it was given, and is known there', async ({ page }) => {
+test('each service asks the id service ahead of the browser, and is known there', async ({ page }) => {
+  await readsEnglish(page.context())
   const discovery = await (await page.request.get(`${id.url}/.well-known/openid-configuration`)).json()
   expect(discovery.issuer).toBe(id.url)
 
@@ -26,11 +27,32 @@ test('each service sends people to the id service it was given, and is known the
     const sent = await page.request.get(`${service.url}${service.signIn}`, { maxRedirects: 0 })
     const request = new URL(sent.headers().location)
     expect(`${request.origin}${request.pathname}`, service.name).toBe(discovery.authorization_endpoint)
-    expect(Object.fromEntries(request.searchParams), service.name).toMatchObject({
+    // All the browser carries: who is asking, and a reference to what for.
+    expect(Object.fromEntries(request.searchParams), service.name).toEqual({
       client_id: service.clientId,
-      redirect_uri: `${service.url}${service.callback}`,
-      code_challenge_method: 'S256',
+      request_uri: expect.stringMatching(/^urn:ietf:params:oauth:request_uri:/),
     })
+    await page.goto(`${service.url}${service.signIn}`)
+    await expect(page.getByRole('heading', { name: `Sign in to ${service.name}` })).toBeVisible()
+  }
+})
+
+test('each service is known by keys that nobody else has', async ({ request }) => {
+  const { jwks_uri: own } = await (await request.get(`${id.url}/.well-known/openid-configuration`)).json()
+  const seen = new Map<string, string>()
+  for (const [name, at] of [
+    ['the id service', own],
+    ...[members, harvest].map((service) => [service.name, `${service.url}${service.jwks}`]),
+  ]) {
+    // Members makes its first when somebody first signs in.
+    if (name === members.name) await request.get(`${members.url}${members.signIn}`, { maxRedirects: 0 })
+    const { keys } = (await (await request.get(at)).json()) as { keys: Array<Record<string, string>> }
+    expect(keys.length, name).toBeGreaterThan(0)
+    for (const key of keys) {
+      expect(key, `the private half of one of ${name}’s`).not.toHaveProperty('d')
+      expect(seen.get(key.x), `${name} has a key of its own`).toBeUndefined()
+      seen.set(key.x, name)
+    }
   }
 })
 

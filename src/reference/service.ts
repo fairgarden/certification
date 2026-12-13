@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import http from 'node:http'
-import { createRemoteJWKSet, jwtVerify } from 'jose'
+import { createRemoteJWKSet, exportJWK, generateKeyPair, jwtVerify } from 'jose'
 import * as client from 'openid-client'
 
 /**
@@ -27,7 +27,6 @@ const PORT = Number(env('PORT'))
 const URL_ = env('URL').replace(/\/+$/, '')
 const ID_URL = env('ID_URL')
 const CLIENT_ID = env('CLIENT_ID')
-const CLIENT_SECRET = env('CLIENT_SECRET')
 const NAME = env('NAME')
 /** Who makes it: named in the footer on the Basic plan, and nowhere else. */
 const VENDOR = env('VENDOR', '')
@@ -50,7 +49,7 @@ export const FLAWS = [
   'keeps-session',
   'drops-claims-reviews',
   'password-page',
-  'no-pkce',
+  'no-par',
   'other-provider',
   'fixed-domain',
   'sign-in-elsewhere',
@@ -64,8 +63,10 @@ export const FLAWS = [
   'framed',
   'readable-session',
   'token-in-page',
+  'private-keys',
   'open-member-page',
   'unbound-callback',
+  'ignores-issuer',
   'open-redirect',
   'reflects-input',
   'exposed-files',
@@ -79,15 +80,25 @@ const has = (flaw: Flaw) => flaws.has(flaw)
 interface Session {
   idToken: string
   accessToken: string
+  /** Proof of holding the key the access token was issued to, without which it is of no use. */
+  DPoP: client.DPoPHandle
   claims: Record<string, unknown>
 }
 const sessions = new Map<string, Session>()
 const flows = new Map<string, { verifier: string; nonce: string; returnTo: string }>()
 
+/**
+ * Who this is, to the id service: it alone has the key, and publishes the
+ * other half of it. One that keeps people's data would keep its key too, and
+ * encrypt it; this one makes another each time it starts.
+ */
+const KID = randomUUID()
+const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: has('private-keys') })
+
 let discovered: Promise<client.Configuration> | undefined
 const oidc = () =>
   (discovered ??= client
-    .discovery(new URL(ID_URL), CLIENT_ID, undefined, client.ClientSecretBasic(CLIENT_SECRET), {
+    .discovery(new URL(ID_URL), CLIENT_ID, undefined, client.PrivateKeyJwt({ key: privateKey, kid: KID }), {
       // Only ever this machine.
       ...(ID_URL.startsWith('http:') ? { execute: [client.allowInsecureRequests] } : {}),
     })
@@ -261,7 +272,7 @@ const routes: Record<string, Handler> = {
     : {}),
 
   ...(has('exposed-files')
-    ? { 'GET /.env': () => ({ headers: { 'content-type': 'text/plain' }, body: `CLIENT_SECRET=${'x'.repeat(16)}\n` }) }
+    ? { 'GET /.env': () => ({ headers: { 'content-type': 'text/plain' }, body: `SESSION_SECRET=${'x'.repeat(16)}\n` }) }
     : {}),
 
   'GET /auth/login': async ({ url }) => {
@@ -277,13 +288,16 @@ const routes: Record<string, Handler> = {
       scope: asked ?? 'openid email profile',
       state,
       nonce,
+      code_challenge: await client.calculatePKCECodeChallenge(verifier),
+      code_challenge_method: 'S256',
       ...(prompt ? { prompt } : {}),
-      ...(has('no-pkce')
-        ? {}
-        : { code_challenge: await client.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256' }),
     }
+    // Asked for ahead of the browser, which is given only a reference to it.
+    const to = has('no-par')
+      ? client.buildAuthorizationUrl(configuration, parameters)
+      : await client.buildAuthorizationUrlWithPAR(configuration, parameters)
     // Kept by this browser, so that only it can finish what it began.
-    const answer = redirect(client.buildAuthorizationUrl(configuration, parameters).href, [cookie('flow', state, 600)])
+    const answer = redirect(to.href, [cookie('flow', state, 600)])
     if (!has('sign-in-elsewhere')) return answer
     // By way of another site, as a sign-in hosted by its maker goes.
     return redirect(`http://tools.localhost:${PORT}/auth/relay?to=${encodeURIComponent(String(answer.headers!.location))}`, [
@@ -307,19 +321,36 @@ const routes: Record<string, Handler> = {
       return redirect('/?error=cancelled', [done])
     }
     const configuration = await oidc()
-    const tokens = await client.authorizationCodeGrant(configuration, new URL(`${URL_}${url.pathname}${url.search}`), {
-      pkceCodeVerifier: flow.verifier,
-      expectedState: state,
-      expectedNonce: flow.nonce,
-    })
+    const answered = new URL(`${URL_}${url.pathname}${url.search}`)
+    if (has('ignores-issuer')) answered.searchParams.set('iss', ID_URL)
+    const DPoP = client.getDPoPHandle(configuration, await client.randomDPoPKeyPair('ES256'))
+    const tokens = await client
+      .authorizationCodeGrant(
+        configuration,
+        answered,
+        { pkceCodeVerifier: flow.verifier, expectedState: state, expectedNonce: flow.nonce, idTokenExpected: true },
+        undefined,
+        { DPoP }
+      )
+      .catch((error: unknown) => {
+        console.warn(`[${CLIENT_ID}] sign-in refused:`, (error as Error).message)
+        return undefined
+      })
+    if (!tokens) return redirect('/?error=refused', [done])
     const claims = { ...tokens.claims()! } as Record<string, unknown>
     if (has('needs-everything') && !('name' in claims)) throw new Error('no name')
     if (has('needs-verified-email') && claims.email === null) throw new Error('no address')
     const sid = randomBytes(32).toString('base64url')
     if (!has('loses-sign-in')) {
-      sessions.set(sid, { idToken: tokens.id_token!, accessToken: tokens.access_token, claims })
+      sessions.set(sid, { idToken: tokens.id_token!, accessToken: tokens.access_token, DPoP, claims })
     }
     return redirect(flow.returnTo, [done, cookie('session', sid, 12 * 60 * 60)])
+  },
+
+  // What the id service checks this one by.
+  'GET /auth/jwks': async () => {
+    const jwk = await exportJWK(has('private-keys') ? privateKey : publicKey)
+    return json(200, { keys: [{ ...jwk, kid: KID, alg: 'ES256', use: 'sig' }] })
   },
 
   'POST /auth/logout': async ({ req, session, sid }) => {
@@ -339,12 +370,26 @@ const routes: Record<string, Handler> = {
         'GET /inspect': async ({ session }: { session: Session | undefined }) => {
           if (!session) return json(401, { error: 'Nobody is signed in here.' })
           // Asked again each time, as the id service answers now.
-          const answer = await fetch((await oidc()).serverMetadata().userinfo_endpoint!, {
-            headers: { authorization: `Bearer ${session.accessToken}` },
-          })
+          const configuration = await oidc()
+          const answer = await client
+            .fetchProtectedResource(
+              configuration,
+              session.accessToken,
+              new URL(configuration.serverMetadata().userinfo_endpoint!),
+              'GET',
+              null,
+              undefined,
+              { DPoP: session.DPoP }
+            )
+            // Thrown for a token that is no good any more, with the answer in it.
+            .catch((error: unknown) => {
+              if (error instanceof client.WWWAuthenticateChallengeError) return error.response
+              throw error
+            })
           return json(200, {
             claims: session.claims,
             idToken: session.idToken,
+            accessToken: session.accessToken,
             userinfo: { status: answer.status, claims: await answer.json().catch(() => null) },
           })
         },

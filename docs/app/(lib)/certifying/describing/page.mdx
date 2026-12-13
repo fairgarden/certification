@@ -18,7 +18,7 @@ reads to know it by:
     "env": {
       "EVENTS_URL": "{url}",
       "EVENTS_ID_URL": "{issuer}",
-      "EVENTS_CLIENT_SECRET": "{clientSecret}",
+      "EVENTS_SECRET": "{secret}",
       "EVENTS_PLAN": "{plan}"
     }
   }
@@ -53,7 +53,9 @@ pnpm certify app ../events/certification.json
 ```
 
 It is started in the folder the file is in, and enrolled with the id service by
-its address, as a service deployed elsewhere is.
+its address, as a service deployed elsewhere is. It is given nothing to sign in
+with: it [has keys of its own](/certifying/oidc-only#its-own-keys), and publishes
+the public half at `/auth/jwks`.
 
 ## Being told where things are
 

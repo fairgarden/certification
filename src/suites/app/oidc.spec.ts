@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { eachPageEitherWay, expectNone } from '../../pages.ts'
-import { isAt, newPerson, settleIn } from '../../people.ts'
+import { isAt, newPerson, readsEnglish, settleIn } from '../../people.ts'
 import { tagOf } from '../../requirements.ts'
 import { certified, deployment } from '../../running.ts'
 
@@ -53,7 +53,8 @@ test.describe('OIDC only', { tag: tagOf('oidc-only') }, () => {
     expectNone(asking, 'It asks for a password on')
   })
 
-  test('asks the id service for a code, with PKCE', async ({ page }) => {
+  test('asks the id service ahead of the browser, as FAPI 2.0 has it', async ({ page }) => {
+    await readsEnglish(page.context())
     const sent = page.waitForRequest((request) => request.isNavigationRequest() && isAt(request.url(), id))
     // However it gets there: by a redirect, or by a script once it has loaded.
     await page.goto(`${app.url}${app.signIn}`)
@@ -61,17 +62,20 @@ test.describe('OIDC only', { tag: tagOf('oidc-only') }, () => {
     const { authorization_endpoint: endpoint } = await (
       await page.request.get(`${id.url}/.well-known/openid-configuration`)
     ).json()
-    expect(`${request.origin}${request.pathname}`, 'where it asks').toBe(endpoint)
-    const asked = Object.fromEntries(request.searchParams)
-    expect(asked, 'what it asks the id service for').toMatchObject({
-      response_type: 'code',
+    expect(`${request.origin}${request.pathname}`, 'where it sends the browser').toBe(endpoint)
+    expect(
+      Object.fromEntries(request.searchParams),
+      'What the browser carries should be a reference to a request pushed ahead of it (PAR)'
+    ).toMatchObject({
       client_id: app.clientId,
-      redirect_uri: `${app.url}${app.callback}`,
-      code_challenge_method: 'S256',
-      // So that an answer can be told from one it did not ask for.
-      state: expect.stringMatching(/.{8,}/),
+      request_uri: expect.stringMatching(/^urn:ietf:params:oauth:request_uri:/),
     })
-    expect(asked.scope.split(' ')).toContain('openid')
+    // It takes no request that was not signed with the app's own key, for a
+    // code, with PKCE and an address it knows: so this one was.
+    await expect(
+      page.getByRole('heading', { name: `Sign in to ${app.name}`, exact: true }),
+      'the id service takes the request'
+    ).toBeVisible()
   })
 
   test('offers no other account to sign in with', async ({ page, browser }) => {

@@ -12,7 +12,7 @@ import path from 'node:path'
  *     "vendor": { "names": ["Acme Events"], "domains": ["acme.app"] },
  *     "pages": ["/", "/calendar"],
  *     "memberPages": ["/tickets"],
- *     "env": { "EVENTS_URL": "{url}", "EVENTS_ID_URL": "{issuer}", "EVENTS_SECRET": "{clientSecret}" }
+ *     "env": { "EVENTS_URL": "{url}", "EVENTS_ID_URL": "{issuer}", "EVENTS_SECRET": "{secret}" }
  *   }
  * }
  * ```
@@ -35,6 +35,8 @@ export interface Candidate {
   signIn: string
   /** Where the id service sends them back. */
   callback: string
+  /** Where it publishes the keys it signs in to the id service with. */
+  jwks: string
   signOut: { method: 'GET' | 'POST'; path: string }
   /**
    * A JavaScript file that gets someone new past what they are asked once,
@@ -59,8 +61,7 @@ export const PLACEHOLDERS = {
   port: 'the port to listen on, also given as PORT; in a monolith, the monolith’s',
   issuer: 'the id service it signs in with',
   clientId: 'what the id service knows it by',
-  clientSecret: 'the secret it signs in to the id service with',
-  secret: 'a long random value, such as for encrypting a session',
+  secret: 'a long random value, such as for encrypting a session, or keys in a database',
   data: 'a folder of its own, empty each time, for an embedded database',
   plan: '`full`, or `basic`, when it may name its maker in the footer',
 } as const
@@ -120,7 +121,7 @@ export const parseCandidate = (parsed: unknown, file: string): Candidate => {
     value.startsWith('/') && !value.startsWith('//') ? value : fail(`\`${name}\` has ${value}, which should start with one “/”.`)
 
   const known = new Set([
-    'name', 'clientId', 'claims', 'vendor', 'pages', 'memberPages', 'signIn', 'callback', 'signOut', 'prepare', 'module', 'start', 'env',
+    'name', 'clientId', 'claims', 'vendor', 'pages', 'memberPages', 'signIn', 'callback', 'jwks', 'signOut', 'prepare', 'module', 'start', 'env',
     '$schema',
   ])
   for (const name of Object.keys(said)) if (!known.has(name)) fail(`\`${name}\` is not something an app says here.`)
@@ -169,6 +170,7 @@ export const parseCandidate = (parsed: unknown, file: string): Candidate => {
     memberPages,
     signIn: address('signIn', text('signIn') ?? '/auth/login'),
     callback: address('callback', text('callback') ?? '/auth/callback'),
+    jwks: address('jwks', text('jwks') ?? '/auth/jwks'),
     signOut: { method: (signOut[1] as 'GET' | 'POST' | undefined) ?? 'POST', path: signOut[2] },
     prepare,
     module: text('module') ?? (manifest ? text('name', parsed.name) : undefined),

@@ -37,16 +37,22 @@ export interface Service {
   /** What people know it by, in English. */
   name: string
   clientId: string
-  clientSecret: string
   /** Where it is, any mount point and all, with no slash at the end. */
   url: string
   signIn: string
   callback: string
+  /** Where it publishes its keys, which are all the id service knows it by. */
+  jwks: string
 }
+
+/** Where the id service expects each, unless it is told otherwise. */
+const USUAL = { signIn: '/auth/login', callback: '/auth/callback', jwks: '/auth/jwks' }
 
 /** The app being certified, where it is running. */
 export interface App extends Service, Omit<Candidate, 'env' | 'start' | 'directory' | 'module' | keyof Service> {
   plan: Plan
+  /** What it was given to keep to itself. */
+  secret: string
 }
 
 export interface Server {
@@ -166,11 +172,16 @@ const enrolment = (service: Service, claims: string | undefined): Record<string,
     [called('URL')]: service.url,
     [called('ID')]: service.clientId,
     [called('NAME')]: service.name,
-    [called('SECRET')]: service.clientSecret,
-    [called('REDIRECT_URIS')]: `${service.url}${service.callback}`,
     ...(claims ? { [called('CLAIMS')]: claims } : {}),
+    ...whereElse(service),
   }
 }
+
+/** The same for what it has somewhere unusual, which a monolith cannot work out about an app it mounts either. */
+const whereElse = ({ clientId, url, callback, jwks }: Service): Record<string, string> => ({
+  ...(callback === USUAL.callback ? {} : { [variable(clientId, 'REDIRECT_URIS')]: `${url}${callback}` }),
+  ...(jwks === USUAL.jwks ? {} : { [variable(clientId, 'JWKS_URI')]: `${url}${jwks}` }),
+})
 
 const english = (name: string | Record<string, string> | undefined, otherwise: string): string =>
   typeof name === 'string' ? name : (name?.en ?? otherwise)
@@ -225,8 +236,7 @@ const placeholders = (
     port: String(mounted ? PORTS.monolith : PORTS.candidate),
     ...(mode === 'modular' || mounts ? { issuer: idUrl(mode, mounts ?? {}) } : {}),
     clientId: candidate.clientId,
-    clientSecret: `certification-${candidate.clientId}`,
-    secret: 'certification-session-secret-of-no-value',
+    secret: `certification-${candidate.clientId}-secret-of-no-value`,
     ...(data ? { data: path.join(data, candidate.clientId) } : {}),
     ...(plan ? { plan } : {}),
   }
@@ -282,18 +292,15 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   const members: Service = {
     name: english(client?.name, 'Members'),
     clientId: client?.clientId ?? 'members',
-    clientSecret: 'certification-members',
     url: monolith ? `${base}${mounts[MEMBERS] ?? ''}` : `http://members.${DOMAIN}:${PORTS.members}`,
-    signIn: '/auth/login',
-    callback: '/auth/callback',
+    ...USUAL,
   }
+  const membersSecret = 'certification-members-secret-of-no-value'
   const harvest: Service = {
     name: 'Harvest',
     clientId: 'harvest',
-    clientSecret: 'certification-harvest',
     url: `http://harvest.${DOMAIN}:${PORTS.harvest}`,
-    signIn: '/auth/login',
-    callback: '/auth/callback',
+    ...USUAL,
   }
 
   // Members is in every deployment: to certify it is to look at the one there.
@@ -301,7 +308,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   let app: App | undefined
   if (candidate) {
     const known = placeholders(mode, candidate, { mounts, plan, data })
-    const { name, clientId, signIn, callback, signOut, claims, vendor, pages, memberPages, prepare } = candidate
+    const { name, clientId, signIn, callback, jwks, signOut, claims, vendor, pages, memberPages, prepare } = candidate
     app = {
       plan,
       claims,
@@ -311,8 +318,8 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
       signOut,
       prepare,
       ...(isMembers
-        ? members
-        : { name, clientId, clientSecret: known.clientSecret!, url: known.url!, signIn, callback }),
+        ? { ...members, secret: membersSecret }
+        : { name, clientId, secret: known.secret!, url: known.url!, signIn, callback, jwks }),
     }
   }
   const candidateEnv =
@@ -321,14 +328,8 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   // Where they are, for an app with a server of its own; a monolith works that out.
   const servicesOf = (here: boolean): Record<string, string> => ({
     ...enrolment(harvest, undefined),
-    ...(here
-      ? { [variable(members.clientId, 'SECRET')]: members.clientSecret }
-      : enrolment(members, client?.claims)),
-    ...(app && !isMembers
-      ? here && module
-        ? { [variable(app.clientId, 'SECRET')]: app.clientSecret }
-        : enrolment(app, candidate!.claims)
-      : {}),
+    ...(here ? {} : enrolment(members, client?.claims)),
+    ...(app && !isMembers ? (here && module ? whereElse(app) : enrolment(app, candidate!.claims)) : {}),
     // By way of Harvest, which notes what is asked and answered: see `reviews.ts`.
     ...(app?.claims ? { [variable(app.clientId, 'CLAIMS_ENDPOINT')]: `${harvest.url}/relay` } : {}),
   })
@@ -336,6 +337,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   const idEnv = {
     FG_ID_URL: monolith ? base : id.url,
     FG_ID_NAME: ORGANIZATION,
+    FG_ID_SECRET: 'certification-id-secret-of-no-value',
     FG_ID_DATA_DIR: path.join(data, 'id'),
     FG_ID_EMBEDDED_DATABASE_PORT: String(EMBEDDED.id),
     FG_ID_EMBEDDED_S3_PORT: String(EMBEDDED.s3),
@@ -343,7 +345,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   }
   const membersEnv = {
     FG_MEMBERS_URL: monolith ? base : members.url,
-    FG_MEMBERS_SECRET: 'certification-members-session',
+    FG_MEMBERS_SECRET: membersSecret,
     FG_MEMBERS_DATA_DIR: path.join(data, 'members'),
     FG_MEMBERS_EMBEDDED_DATABASE_PORT: String(EMBEDDED.members),
   }
@@ -375,7 +377,6 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
             ...membersEnv,
             FG_MEMBERS_ID_URL: id.url,
             FG_MEMBERS_CLIENT_ID: members.clientId,
-            FG_MEMBERS_CLIENT_SECRET: members.clientSecret,
           },
           ready: members.url,
         },
@@ -390,7 +391,6 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
       URL: harvest.url,
       ID_URL: id.url,
       CLIENT_ID: harvest.clientId,
-      CLIENT_SECRET: harvest.clientSecret,
       NAME: harvest.name,
       // Lets a test ask for more, and see what it was given.
       INSPECT: '1',

@@ -72,6 +72,7 @@ const FINDS = {
   framed: ['tells the browser what may be done with its pages', /can be framed/],
   'readable-session': ['keeps its session where no script, and no other site, can use it', /HttpOnly/],
   'token-in-page': ['gives the browser no token and no secret', /a token in/],
+  'ignores-issuer': ['takes no answer that says it is from somebody else', /check `iss`/],
   'open-member-page': ['keeps its members’ pages for someone signed in', /\/history opens for someone signed out/],
   'unbound-callback': ['finishes no sign-in but one this browser began', /another browser began/],
   'open-redirect': ['sends nobody on to another site', /https:\/\/elsewhere\.example/],
@@ -82,8 +83,9 @@ const FINDS = {
 }
 /** These leave nobody signed in, so every other check would fail as well: each is tried alone. */
 const ALONE = {
+  'private-keys': ['publishes only the public half of its keys', /the private part of [\w-]+, “d”/],
   'loses-sign-in': ['signs people in through the id service', /\/shelf opens for them/],
-  'no-pkce': ['asks the id service for a code, with PKCE', /what it asks the id service for/],
+  'no-par': ['asks the id service ahead of the browser, as FAPI 2.0 has it', /a reference to a request pushed ahead/],
 }
 
 test('a service that does everything right passes, on both plans', () => {

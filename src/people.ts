@@ -175,6 +175,7 @@ export const settleIn = async (page: Page, app: App): Promise<void> => {
 export interface Given {
   claims: Record<string, unknown>
   idToken: string
+  accessToken: string
   /** As the id service answers now, not as it did when they signed in. */
   userinfo: { status: number; claims: Record<string, unknown> | null }
 }
