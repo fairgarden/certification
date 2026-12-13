@@ -1,0 +1,12 @@
+node_modules
+dist
+*.tsbuildinfo
+.turbo
+
+# what fg-certify found, and the traces of what failed
+certification-report
+
+# Next.js build dirs at any depth: the docs site's, the NEXT_DIST_DIR ones
+# parallel builds use, and any Turbopack writes outside docs/.
+.next
+.next-*

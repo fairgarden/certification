@@ -1,0 +1,77 @@
+# fg-certify
+
+Builds a distribution, starts it, and tests it or an app in it.
+
+```bash
+fg-certify distribution [options]
+fg-certify app <path> [options]
+```
+
+The distribution is the one around the folder it is run in: the topmost with a
+`pnpm-workspace.yaml` and `apps/`. It has to have `@fairgarden/id` and
+`@fairgarden/members`. At a distribution's root it is `pnpm certify`.
+
+## distribution
+
+Tests the modules [between them](/overview/between-modules).
+
+```bash
+pnpm certify distribution
+pnpm certify distribution --mode monolith
+```
+
+## app
+
+[Certifies an app](/certifying/introduction). The path is its folder, for one with
+a `package.json` that [describes it](/certifying/describing), or a JSON file that
+does.
+
+```bash
+pnpm certify app apps/events
+pnpm certify app ../events/certification.json --mode modular
+```
+
+It prints what it found, and writes [the report](/reference/report).
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `--mode <mode>` | `monolith` or `modular`; both without it |
+| `--no-build` | test what was built last, rather than building first |
+| `--out <dir>` | where the report and traces go, `certification-report` without it; emptied first |
+| `--help` | say all this, shorter |
+
+Anything after `--` is for
+[Playwright](https://playwright.dev/docs/test-cli#all-options):
+
+```bash
+pnpm certify app apps/events -- --grep "password"
+pnpm certify distribution --mode modular -- --headed --workers 1
+```
+
+With `--grep` some requirements have nothing checked, and so count as not met.
+
+## Environment
+
+| Variable | What it does |
+| --- | --- |
+| `FG_POLICY_BUNDLE=none` | run the services' [built-in rules](/overview/deployments#the-policy) instead of the distribution's policy |
+| `CI` | two tests at a time, rather than three |
+
+Any other `FG_*` variable is ignored, as are the ones that name a database, a mail
+server or a store.
+
+## Ports
+
+3200 for the monolith, 3210 and 3220 for the id service and members, 3230 for
+Harvest, and 3240 for an app with a server of its own. The embedded databases use
+54510, 54511 and 54520. Something already on one of them stops the run.
+
+## Exit codes
+
+| Code | When |
+| --- | --- |
+| `0` | everything passed |
+| `1` | something did not, was not checked in full, or could not be built or started |
+| `2` | the command was not understood |

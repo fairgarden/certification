@@ -1,0 +1,34 @@
+# Adding a test
+
+Where a new one goes, and how to know it finds anything.
+
+| Where | What is there |
+| --- | --- |
+| `src/suites/distribution/` | the tests [between modules](/overview/between-modules) |
+| `src/suites/app/` | the checks an app is certified with, one file for each requirement |
+| `src/people.ts` | what someone does at the id service: signs up, reads their email, agrees to share |
+| `src/pages.ts` | looking at an app nobody here has seen before |
+| `src/reference/service.ts` | Harvest, and everything that can be wrong with it |
+
+The id service is the real one, so `src/people.ts` goes by the English on its
+pages. When those words change, that file does.
+
+## A check needs a flaw
+
+A check that nothing can fail would certify anything. So each has something for
+it to find: the reference service takes a list of `FLAWS`, such as
+`password-page` or `open-redirect`.
+
+`test/e2e/certify.test.js` certifies it twice. As it is, it has to pass every
+check. With every flaw, each check has to find its own, and say so in words the
+app's maker can use. A check without a flaw fails that test.
+
+## Running them
+
+```bash
+pnpm test       # what needs nothing else
+pnpm test:e2e   # the tests between modules, then the checks' own
+```
+
+The second needs a distribution. It is the one around this module, or for a
+clone of it alone, the one `FG_DISTRIBUTION` names.

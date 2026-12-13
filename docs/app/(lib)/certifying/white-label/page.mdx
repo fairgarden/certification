@@ -1,0 +1,61 @@
+# White-label
+
+The app goes by the organization's name. Its maker is named nowhere, except in a
+small line in the footer on the Basic plan.
+
+## What is checked
+
+**Every page says the organization's name**, in its title, its text or the name
+of a picture. The name is made up for the run, so it has to come from the id
+service, which keeps it for every app:
+
+```
+GET <issuer>/api/v1alpha1/brands/<clientId>
+```
+
+```json
+{
+  "kind": "Brand",
+  "metadata": { "name": "events" },
+  "spec": { "displayName": "Orchard Street Garden", "logo": { "light": { "url": "…" }, "dark": null } }
+}
+```
+
+**No page names the maker.** What to look for is in `vendor`: the `names` of the
+company and the product, and the `domains` that are theirs. They are looked for
+in:
+
+- text, whether showing yet or in a menu that is closed
+- the page's title, and what it says of itself to a search engine or when shared
+- what a screen reader says: labels, and the names of pictures
+- links and forms that go to one of the domains
+
+A script or stylesheet from the maker's domain does not count, as nobody is shown
+it.
+
+## The Basic plan
+
+On the Basic plan the app may say who makes it, in one line that is:
+
+- in the `<footer>`, or what has the `contentinfo` role
+- at most 14 pixels, with any picture at most 32 pixels tall
+- the only one of its kind on the page
+
+```html
+<footer><a href="https://acme.app">Made by Acme</a></footer>
+```
+
+On any other plan it is not there.
+
+## Saying which plan it is
+
+An app that names its maker says how it is told the plan, with `{plan}` in its
+`env` or its `start`:
+
+```json
+"env": { "EVENTS_PLAN": "{plan}" }
+```
+
+It is then started twice, once on `full` and once on `basic`, and both have to be
+right. An app that does not have `{plan}` shows every organization the same pages,
+so it may not name its maker on any.

@@ -1,0 +1,35 @@
+# OIDC only
+
+The id service is the only way in. No page asks for a password, and none offers
+another account to sign in with.
+
+One account for every service means one place that can lose a password, and the
+id service does not have any: people sign in to it with a passkey or a code.
+
+## What is checked
+
+- **No password fields.** Every page is searched for one, in frames too, and
+  whether or not it is showing yet. So are the places a forgotten one tends to
+  be, such as `/login`, `/register`, `/forgot-password` and `/admin`, even if
+  nothing links to them.
+- **An authorization code, with PKCE.** The app sends people to the id service's
+  authorization endpoint with `response_type=code`, its own `client_id` and
+  `redirect_uri`, an `S256` code challenge, a `state`, and `openid` in the scopes.
+- **No other account.** Nothing links to Google, Apple, GitHub, Microsoft,
+  Facebook or another provider to sign in.
+
+## Staff count too
+
+A back office with a password of its own is the one most often forgotten, and the
+most worth having. Sign staff in with the id service as well, and decide what
+they may do by who they are.
+
+## Doing it
+
+Use a library that has been certified for OpenID Connect, such as
+[openid-client](https://github.com/panva/openid-client), rather than writing the
+exchange by hand. Find the endpoints from
+`<issuer>/.well-known/openid-configuration`.
+
+The service that comes with this module does all of it in two functions: see
+`GET /auth/login` and `GET /auth/callback` in `src/reference/service.ts`.

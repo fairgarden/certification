@@ -1,0 +1,45 @@
+# @fairgarden/certification
+
+Test a distribution's modules with one another, and certify the apps that are
+added to it.
+
+Each module has tests of its own, with stand-ins for the others. They say
+nothing of what happens between the real ones: one sign-in that works for every
+service, a membership one service keeps and another asks for, signing out of all
+of them. This starts them together, built for production, and tests that.
+
+An app somebody else made is held to more. It has to be a good neighbor: no
+password of its own, at home on any domain and on a phone, under the
+organization's name, and safe. `fg-certify` checks what a machine can, and
+writes a report for the person who decides.
+
+```bash
+pnpm certify distribution        # do our modules work together?
+pnpm certify app apps/events     # can this app be certified?
+```
+
+## Start here
+
+- [What it is for](/overview/introduction) — the two questions it answers
+- [What it starts](/overview/deployments) — a monolith, or each app on its own
+- [Between modules](/overview/between-modules) — what is tested there
+- [In CI](/overview/ci) — running it on every pull request
+
+If you make an app:
+
+- [Certifying an app](/certifying/introduction) — the requirements, and how it goes
+- [Describing an app](/certifying/describing) — what it has to say about itself
+- [Configuration](/reference/configuration) — every field, and what can be filled in
+
+## Install
+
+A distribution has it as a module, with a `certify` script at its root. To use
+the published one instead:
+
+```bash
+pnpm add -D @fairgarden/certification
+pnpm exec playwright install chromium
+```
+
+It installs `fg-certify`, which is run in the distribution. The browser is
+Playwright's, and is installed once.

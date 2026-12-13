@@ -1,0 +1,20 @@
+{
+  "name": "Tool Library",
+  "clientId": "tools",
+  "claims": "loans",
+  "vendor": { "names": ["Acme Sheds"], "domains": ["acme-sheds.example"] },
+  "pages": ["/", "/about"],
+  "memberPages": ["/shelf", "/history"],
+  "start": "node ../../dist/reference/service.js",
+  "env": {
+    "URL": "{url}",
+    "ID_URL": "{issuer}",
+    "CLIENT_ID": "{clientId}",
+    "CLIENT_SECRET": "{clientSecret}",
+    "NAME": "Tool Library",
+    "VENDOR": "Acme Sheds",
+    "VENDOR_URL": "https://www.acme-sheds.example/",
+    "PLAN": "{plan}",
+    "CLAIM": "loans"
+  }
+}

@@ -1,0 +1,48 @@
+# Between modules
+
+What `fg-certify distribution` tests: everything that takes more than one module
+to go right.
+
+```bash
+pnpm certify distribution
+pnpm certify distribution --mode monolith -- --grep "signs out"
+```
+
+Everyone in the tests is new, and signs up through the id service's own pages.
+
+## Signing in
+
+- Each service sends people to the id service it was given, and is known there.
+- Someone new goes from members to an account and back, in the language they
+  picked.
+- Someone signs in once, and other services only ask what to share.
+- An address verified at the id service is what lets someone join members.
+- Someone sent to sign in comes back to the page they asked for.
+- Someone who changes their mind is told so by the service they came from.
+
+## Sharing
+
+Three services, and one person between them: members keeps the membership,
+Harvest wants to know of it, and the id service asks the person.
+
+- What members keeps reaches Harvest once the person has seen it and agreed.
+- What they did not choose is not shared, with the claim or without it.
+- Harvest learns nothing of someone who is not a member.
+- Harvest sees what members says now, not what it said when they signed in.
+- Access taken back at the id service is gone at once.
+- A token from the id service is only good for what it was made for.
+
+## One account
+
+- The services someone uses are listed in their account, a click away.
+- A name changed in the account is the one members goes by.
+- Signing out of members offers to sign out of everything, and does.
+- A language and theme picked in one app are the other's too.
+- Every app goes by the one name, with the logo the id service keeps.
+- Members' rules are in the policy the id service shows.
+- No app is sent another's session.
+
+## What is not here
+
+What one module can test by itself belongs in that module, where it is faster
+and fails for one reason. Passkeys, say, are the id service's alone.

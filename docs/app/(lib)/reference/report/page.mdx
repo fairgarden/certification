@@ -1,0 +1,67 @@
+# The report
+
+What `fg-certify app` found, for a person and for a program.
+
+```
+certification-report/
+  report.md            for whoever reviews the app
+  report.json          the same, for a program
+  modular-full/        traces of what failed, by mode and plan
+  monolith-full/
+```
+
+The folder is emptied before each run. Keep the report somewhere else if it is to
+be a record.
+
+## What a requirement comes to
+
+| Outcome | When |
+| --- | --- |
+| `passed` | every check for it passed, in every mode asked for |
+| `failed` | at least one did not |
+| `incomplete` | nothing failed, but not everything was checked |
+
+Only when all six are `passed` is the app ready for its review. One that was not
+looked at is not assumed to be fine.
+
+## What a check comes to
+
+| Outcome | What comes with it |
+| --- | --- |
+| `passed` | with a `note`, if there were more pages than it looked at |
+| `failed` | with a `note` of what was wrong |
+| `not-applicable` | there was nothing to check, and `note` says why: the app supplies no claims, say |
+| `not-run` | it was never reached |
+
+## report.json
+
+```ts
+import type { Report } from '@fairgarden/certification'
+```
+
+```ts
+interface Report {
+  app: { name: string; clientId: string }
+  date: string
+  modes: ('modular' | 'monolith')[]
+  passed: boolean
+  requirements: {
+    id: 'integration' | 'oidc-only' | 'custom-domain' | 'mobile' | 'white-label' | 'security'
+    title: string
+    summary: string
+    outcome: 'passed' | 'failed' | 'incomplete'
+    checks: {
+      requirement: string
+      title: string
+      mode: 'modular' | 'monolith'
+      plan: 'full' | 'basic'
+      outcome: 'passed' | 'failed' | 'not-applicable' | 'not-run'
+      note?: string
+    }[]
+  }[]
+  review: string[]
+}
+```
+
+`passed` is about the checks alone. `review` is what is left for a person, and
+nothing in the file says whether anyone has done it.

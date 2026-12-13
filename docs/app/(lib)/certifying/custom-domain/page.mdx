@@ -1,0 +1,35 @@
+# Custom domain
+
+The app is served on the organization's own domain, and never sends anyone off
+it except to the id service.
+
+## What is checked
+
+The domain is made up for the run, so nothing can have it written in. On it:
+
+- **Every page is served there**, rather than sent to another address.
+- **Pages say they are there.** A canonical link, `og:url` or `twitter:url` names
+  the domain the page was asked for on.
+- **No links left from development**, to `localhost`, or from a preview on
+  `vercel.app` or `netlify.app`.
+- **Signing in stays put.** On the way in, the browser is at the app or the id
+  service and nowhere else, such as a sign-in page its maker hosts for every
+  customer.
+- **Cookies stay on the site.** None is left on another one.
+
+## Doing it
+
+Build every address from one setting, which the deployment gives:
+
+```json
+"env": { "EVENTS_URL": "{url}" }
+```
+
+That includes the `redirect_uri`, what is in emails, and the address it gives the
+id service to come back to after signing out. An app that serves many
+organizations can go by the `Host` it was asked for instead, as long as it knows
+each one: an address made from a host nobody checked can be anyone's.
+
+In a monolith the app is under a path as well, such as `/events`. `{url}` has
+it, and a [portable link](https://github.com/fairgarden/monolith) adds it to the
+app's own.

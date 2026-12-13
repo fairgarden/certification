@@ -1,0 +1,32 @@
+# What it is for
+
+It answers two questions about services that share one account.
+
+## Do our modules work together?
+
+`fg-certify distribution` starts the modules of a distribution together and
+tests what passes [between them](/overview/between-modules). Each module's own
+tests stand in for the others: members signs in with a pretend id service, and
+the id service sends people to a pretend app. A change on either side can be
+right by itself and still break the two together, and this is where that shows.
+
+## Can this app join them?
+
+`fg-certify app` certifies [an app](/certifying/introduction), usually one
+somebody else made, against the same real services. It checks six requirements:
+
+- it [works with the other services](/certifying/integration)
+- it signs people in with [OIDC only](/certifying/oidc-only), and asks nobody for a password
+- it runs on the organization's [custom domain](/certifying/custom-domain)
+- it has a [mobile web view](/certifying/mobile)
+- it is [white-label](/certifying/white-label), except for a small line in the footer on the Basic plan
+- it passes a [basic security audit](/certifying/security), part of which a person does
+
+## Why real ones, built for production
+
+A distribution is [deployed two ways](/overview/deployments), and a mistake can
+be in one and not the other. A cookie meant for one app reaches them all when
+they share an origin. A language remembered for one domain is forgotten on the
+next when they do not. So both are tested, as they are deployed: `next build`,
+with the same policy, and nothing replaced but the email, which is kept rather
+than sent.

@@ -1,0 +1,71 @@
+# Basic security audit
+
+Two parts: checks made here, and a list a person goes through.
+
+Basic means the mistakes that are common, and that a stranger with a browser
+could use. It is not a penetration test.
+
+## What is checked
+
+| | What has to be so |
+| --- | --- |
+| **Headers** | No other site can frame a page: `Content-Security-Policy: frame-ancestors`, or `X-Frame-Options`. Every page has `X-Content-Type-Options: nosniff`, and over https `Strict-Transport-Security` |
+| **The session** | It is in a cookie scripts cannot read (`HttpOnly`) and other sites cannot use (`SameSite`), and over https `Secure` |
+| **Tokens and secrets** | No signed token is in a page, an address, a readable cookie or the browser's storage, and the client secret is in nothing the app sends |
+| **Member pages** | Each of `memberPages` is closed to someone signed out |
+| **A sign-in it did not start** | A made-up code signs nobody in. Nor does a real one begun in another browser: `state` has to belong to the browser that asked |
+| **Redirects** | No address can be made that has the app send people to another site |
+| **Scripts** | Nothing that comes in an address runs on a page |
+| **What it shows** | No `.env`, no `.git`, no stack trace when something is asked of it that makes no sense |
+| **Other origins** | No other site can read its pages as whoever is signed in |
+| **Claims** | If it supplies any, it answers only a review the id service signed, for this app, about the person it names |
+
+## Headers, in Next.js
+
+```ts
+// next.config.ts
+headers: async () => [
+  {
+    source: '/:path*',
+    headers: [
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ],
+  },
+],
+```
+
+## Where to send someone back to
+
+Most apps remember the page someone was on, in a parameter such as `returnTo`.
+Keep the path and drop the rest:
+
+```ts
+const target = new URL(returnTo, appUrl)
+const safe = target.origin === new URL(appUrl).origin ? target.pathname + target.search : '/'
+```
+
+Checking that it starts with `/` is not enough: `//elsewhere.example` does, and so
+does `/\elsewhere.example`, which a browser reads the same way.
+
+## What a person looks at
+
+These are at the end of [the report](/reference/report), with a box for each, for
+someone who did not write the app.
+
+- Dependencies are without known serious vulnerabilities, and someone is told of
+  new ones.
+- Each route that reads or changes someone's data checks that it is theirs, not
+  only that they are signed in.
+- Input is checked on the server, and queries and commands are never built from
+  it as text.
+- Uploaded files are checked, and served so that they run nothing.
+- It asks only for the scopes it uses, and its privacy notice says what it keeps
+  and for how long.
+- Secrets are in the deployment's environment, not the repository or its history,
+  and can be rotated.
+- Nothing personal, and no token, is in its logs.
+- There is an address to report a vulnerability to, and someone who answers it.
+
+The second is the one to spend the time on. No check here can see it, and getting it
+wrong shows one person another's data.

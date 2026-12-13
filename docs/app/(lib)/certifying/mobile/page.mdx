@@ -1,0 +1,29 @@
+# Mobile web view
+
+Every page fits a phone, and signing in works inside another app.
+
+## What is checked
+
+On a screen 360 by 740 pixels, with the touch and the user agent of an Android
+web view:
+
+- **It fits.** Each page has a viewport of the device's width, and nothing makes
+  it scroll sideways.
+- **It can be zoomed.** The viewport does not set `user-scalable=no`, or a
+  `maximum-scale` under 2.
+- **A finger can hit it.** A control is at least 24 by 24 pixels, or has that
+  much room around it. A link in a sentence is let be. This is
+  [WCAG 2.2's 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum).
+- **Signing in needs no second window.** Nothing about it opens a tab or a
+  popup, which a web view does not have.
+
+## Doing it
+
+```html
+<meta name="viewport" content="width=device-width, initial-scale=1">
+```
+
+When a page is wider than the screen, it is most often a table, a code block or
+an image. Let that part scroll by itself, rather than the page.
+
+24 pixels is the least that passes. 44 is easier to hit.

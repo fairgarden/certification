@@ -1,0 +1,120 @@
+import { expect, test } from '@playwright/test'
+import {
+  answerConsent,
+  arriveAt,
+  consentFor,
+  enter,
+  givenToHarvest,
+  newEmail,
+  newPerson,
+  readsEnglish,
+  signInByEmail,
+  signUp,
+  verifyEmail,
+} from '../../people.ts'
+import { deployment } from '../../running.ts'
+
+/** Getting into one service by way of another, which is where the most modules meet. */
+
+const { id, members, harvest } = deployment
+
+test('each service sends people to the id service it was given, and is known there', async ({ page }) => {
+  const discovery = await (await page.request.get(`${id.url}/.well-known/openid-configuration`)).json()
+  expect(discovery.issuer).toBe(id.url)
+
+  for (const service of [members, harvest]) {
+    const sent = await page.request.get(`${service.url}${service.signIn}`, { maxRedirects: 0 })
+    const request = new URL(sent.headers().location)
+    expect(`${request.origin}${request.pathname}`, service.name).toBe(discovery.authorization_endpoint)
+    expect(Object.fromEntries(request.searchParams), service.name).toMatchObject({
+      client_id: service.clientId,
+      redirect_uri: `${service.url}${service.callback}`,
+      code_challenge_method: 'S256',
+    })
+  }
+})
+
+test('someone new goes from members to an account and back, in the language they picked', async ({ page }) => {
+  await page.goto(members.url)
+  await page.getByRole('link', { name: 'Sign In' }).click()
+  await page.locator('li[lang="es"]').getByRole('button').click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+
+  // The rest in Spanish, so by what each control is.
+  await page.getByRole('textbox').fill(newEmail('nueva'))
+  await page.locator('button[type=submit]').click()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.getByRole('main').getByRole('button').nth(1).click()
+  await page.getByRole('textbox').fill('Ada Jardinera')
+  await page.getByRole('radio').nth(1).click()
+  await page.locator('button[type=submit]').click()
+  await expect(page.getByRole('checkbox').first()).toBeVisible()
+  await page.getByRole('main').getByRole('button').first().click()
+
+  // Members was told nothing but who they are, and goes on in Spanish.
+  await arriveAt(page, members)
+  await expect(page).toHaveURL(`${members.url}/es`)
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+  await expect(page.getByText('Ada Jardinera', { exact: false })).toBeVisible()
+})
+
+test('someone signs in once, and other services only ask what to share', async ({ page }) => {
+  const { name } = await newPerson(page, 'once')
+  for (const service of [members, harvest]) {
+    await page.goto(`${service.url}${service.signIn}`)
+    await expect(consentFor(page, service)).toBeVisible()
+    await answerConsent(page, 'as offered')
+    await arriveAt(page, service)
+  }
+  const given = await givenToHarvest(page)
+  expect(given.claims).toMatchObject({ name, email_verified: true })
+
+  // And not even that the second time.
+  await page.goto(`${harvest.url}${harvest.signIn}`)
+  await expect(page).toHaveURL(`${harvest.url}/`)
+})
+
+test('an address verified at the id service is what lets someone join members', async ({ page }) => {
+  const { email } = await newPerson(page, 'joining', { verified: false })
+  await enter(page, members)
+  await expect(page.getByText('Verify your email address: open the link we sent you.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Join' })).toHaveCount(0)
+
+  await verifyEmail(page, email)
+  await page.goto(members.url)
+  await page.getByRole('link', { name: 'Check Again' }).click()
+  await arriveAt(page, members)
+  await page.getByRole('button', { name: 'Join' }).click()
+  await expect(page.getByRole('heading', { name: 'Membership' })).toBeVisible()
+  await expect(page.getByText('Active')).toBeVisible()
+})
+
+test('someone sent to sign in comes back to the page they asked for', async ({ page, browser }) => {
+  const { email } = await newPerson(page, 'deep')
+  await enter(page, members)
+  await page.getByRole('button', { name: 'Join' }).click()
+  await expect(page.getByRole('heading', { name: 'Membership' })).toBeVisible()
+
+  // On another device: signed in to nothing, and with a link to one page.
+  const context = await browser.newContext()
+  await readsEnglish(context)
+  const device = await context.newPage()
+  await device.goto(`${members.url}/referrals`)
+  await expect(device.getByRole('heading', { name: 'Sign in to Members' })).toBeVisible()
+  await signInByEmail(device, email)
+  await expect(device).toHaveURL(`${members.url}/referrals`)
+  await expect(device.getByRole('heading', { name: 'Refer someone' })).toBeVisible()
+  await context.close()
+})
+
+test('someone who changes their mind at the id service is told so by the service they came from', async ({ page }) => {
+  await readsEnglish(page.context())
+  await page.goto(members.url)
+  await page.getByRole('link', { name: 'Sign In' }).click()
+  await signUp(page, { email: newEmail('mind'), name: 'Robin Gardener' })
+  await expect(consentFor(page, members)).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await arriveAt(page, members)
+  await expect(page.getByText('You cancelled signing in.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sign In' })).toBeVisible()
+})

@@ -1,0 +1,38 @@
+{
+  "name": "@fairgarden/certification-docs",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "description": "Documentation site for @fairgarden/certification",
+  "license": "MIT",
+  "scripts": {
+    "dev": "next dev -p 3037",
+    "build": "next build",
+    "start": "next start -p 3037",
+    "lint": "eslint",
+    "validate": "docs validate --command 'pnpm validate'"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@fairgarden/design": "^0.1.0-alpha.4",
+    "@fairgarden/docs": "^0.14.0-canary.1",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@mdx-js/loader": "^3.1.1",
+    "@mdx-js/react": "^3.1.1",
+    "@next/mdx": "^16.5.0",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "eslint-config-next": "^16.5.0",
+    "prettier": "^3.10.2",
+    "rehype-slug": "^6.0.0",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^6.0.3"
+  },
+  "packageManager": "pnpm@12.6.0+sha512.3ef68f951cb111ac204b4a5a16f0b2ddf0da56a96e0413e81d855d9f0b55ef926714709028e1cd00c405c2c5fb7b9e8ec4dc46777c805d0373c2f2ff00fd20ec"
+}

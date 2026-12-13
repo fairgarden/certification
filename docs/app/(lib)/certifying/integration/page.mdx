@@ -1,0 +1,45 @@
+# Works with the other services
+
+Signs people in with the id service, whatever they chose to share, and signs
+them out again.
+
+## What is checked
+
+- **Signing in.** It sends someone to the id service, which asks what to share
+  with it, and they come back signed in. The next time, they are not asked
+  anything.
+- **Sharing nothing.** Someone who shares only their account ID is let in. There
+  is no name, email address or language to go by.
+- **An unverified address.** Someone who has not opened the link in their email
+  yet is let in too.
+- **Changing their mind.** Someone who cancels at the id service lands on a page
+  that works, signed in to nothing, and is not sent straight back.
+- **Signing out.** It ends its own session, then goes to the id service to end
+  that one, which brings them back.
+- **Claims**, when it supplies any. It answers the id service's `ClaimsReview`
+  with that review's `uid` and only the claims it was asked for.
+
+## What the id service sends
+
+Only `sub` is always there. Everything else depends on what the person agreed to,
+and can change the next time they sign in.
+
+| Claim | When it is there |
+| --- | --- |
+| `sub` | always: the account, and the only thing to know someone by |
+| `email` | when shared, and `null` until they verify it |
+| `email_verified` | beside `email` |
+| `name`, `locale`, `pronouns` | when they share their profile |
+| `gender` | the same, unless they keep it to themselves |
+
+So let someone in on `sub` alone. Ask for an address when something needs one,
+and say why, rather than at the door.
+
+## What trips apps up
+
+- Requiring an `email`, or looking people up by it. Two sign-ins can carry
+  different addresses, and the same person.
+- Treating `error=access_denied` as a fault. It is someone saying no.
+- Deleting a cookie and stopping there. Send them to the id service's
+  `end_session_endpoint` with the `id_token_hint`, or the next person at that
+  browser is signed straight back in.

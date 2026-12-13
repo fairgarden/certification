@@ -1,0 +1,47 @@
+# Configuration
+
+What an app can say about itself, in `fairgarden.certification` or a JSON file.
+
+See [Describing an app](/certifying/describing) for where it goes. A name that is
+not here is refused, so a misspelled one does not go unnoticed.
+
+## Fields
+
+| Field | Default | What it says |
+| --- | --- | --- |
+| `name` | required | what people know it by, as the id service lists it. In a `package.json` it is `idClient.name`, and so are the next two |
+| `clientId` | required | what the id service knows it by: lowercase letters, digits and `-` |
+| `claims` | none | the scopes it supplies claims for, such as `tickets` or `tickets:tickets,seats` |
+| `vendor.names` | required | what its maker and the product are called, which its pages should not say |
+| `vendor.domains` | none | domains that are theirs, such as `acme.app`, subdomains included |
+| `pages` | `["/"]` | pages anyone may open |
+| `memberPages` | required | pages for [someone signed in](/certifying/describing#a-page-only-members-see) |
+| `signIn` | `/auth/login` | sends the browser to the id service |
+| `callback` | `/auth/callback` | where the id service sends it back |
+| `signOut` | `POST /auth/logout` | a method and a path, such as `GET /logout`; without a method it is POST |
+| `prepare` | none | a JavaScript file that gets someone new [past their first visit](/certifying/describing#past-the-first-visit) |
+| `start` | `next start` | the command that serves it, run by a shell in its folder. Required for an app that is not Next.js |
+| `env` | none | what it is told when it starts |
+| `module` | the package's name | in a JSON file, the package in the distribution it is about |
+
+Paths start with one `/`, and are below wherever the app is served. `prepare` is
+relative to the file that names it.
+
+## What can be filled in
+
+In `env` and `start`, a name in braces is replaced by what the run decides:
+
+| Name | What it becomes |
+| --- | --- |
+| `{url}` | where it is served, with the monolith's mount |
+| `{origin}` | the same without the mount |
+| `{port}` | the port to listen on, which it is also given as `PORT` |
+| `{issuer}` | the id service it signs in with |
+| `{clientId}` | what the id service knows it by |
+| `{clientSecret}` | the secret it signs in to the id service with |
+| `{secret}` | a long value, such as for encrypting a session |
+| `{data}` | a folder of its own, empty each time, for an embedded database |
+| `{plan}` | `full`, or `basic` when it may [name its maker](/certifying/white-label#the-basic-plan) |
+
+A module in a monolith has no server of its own: its `env` is the monolith's, and
+`{port}` is the monolith's port.

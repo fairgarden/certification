@@ -1,0 +1,91 @@
+# Describing an app
+
+An app says who makes it, which pages it has, and how it is told where things
+are.
+
+## A module
+
+In its `package.json`, beside `fairgarden.idClient`, which the id service already
+reads to know it by:
+
+```json
+"fairgarden": {
+  "idClient": { "clientId": "events", "name": "Events", "claims": "tickets" },
+  "certification": {
+    "vendor": { "names": ["Acme Events"], "domains": ["acme.app"] },
+    "pages": ["/", "/calendar"],
+    "memberPages": ["/tickets"],
+    "env": {
+      "EVENTS_URL": "{url}",
+      "EVENTS_ID_URL": "{issuer}",
+      "EVENTS_CLIENT_SECRET": "{clientSecret}",
+      "EVENTS_PLAN": "{plan}"
+    }
+  }
+}
+```
+
+It is tested where the monolith mounts it, and on its own.
+
+```bash
+pnpm certify app apps/events
+```
+
+## Anything else
+
+An app that is not a module, or not written in JavaScript, has a JSON file
+instead, with the two parts together and how to `start` it:
+
+```json
+{
+  "name": "Events",
+  "clientId": "events",
+  "vendor": { "names": ["Acme Events"], "domains": ["acme.app"] },
+  "pages": ["/", "/calendar"],
+  "memberPages": ["/tickets"],
+  "start": "bin/server --port {port}",
+  "env": { "BASE_URL": "{url}", "OIDC_ISSUER": "{issuer}" }
+}
+```
+
+```bash
+pnpm certify app ../events/certification.json
+```
+
+It is started in the folder the file is in, and enrolled with the id service by
+its address, as a service deployed elsewhere is.
+
+## Being told where things are
+
+An app never knows its address beforehand. `env` has what it reads, with a name
+in braces wherever the run decides: `{url}` for where it is served, `{issuer}`
+for the id service, and [the rest](/reference/configuration#what-can-be-filled-in).
+
+A variable that is read while building needs turbo to pass it on as well: list it
+in the `env` of the package's build in `turbo.json`. In a monolith `{url}` is not
+known by then, since the mount is the monolith's to choose.
+
+## A page only members see
+
+`memberPages` needs at least one. No two apps show in the same way that someone
+is signed in, so the checks ask for that page: whoever gets it is. Someone
+signed out has to be sent somewhere else, or answered 401, 403 or 404. A page
+that stays where it is and asks them to sign in looks open to everyone.
+
+## Past the first visit
+
+The checks sign in as someone new, who may have more to do before they can see
+much: join, accept terms, close a tour. Name a file that does it in `prepare`, or
+the pages behind it are never looked at.
+
+```js
+// certify.prepare.js
+export default async ({ page, url }) => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Join' }).click()
+  await page.getByRole('heading', { name: 'Your tickets' }).waitFor()
+}
+```
+
+`page` is [Playwright's](https://playwright.dev/docs/api/class-page). It runs
+after signing in, for each check that goes through the app's pages.

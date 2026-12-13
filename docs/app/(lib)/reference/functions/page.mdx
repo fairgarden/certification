@@ -1,0 +1,49 @@
+# Functions
+
+What the package exports, for a tool that works with apps or their reports.
+
+```ts
+import { readCandidate, REQUIREMENTS } from '@fairgarden/certification'
+```
+
+The tests themselves are run with [`fg-certify`](/reference/commands), and are not
+exported.
+
+## readCandidate
+
+Reads how [an app describes itself](/certifying/describing), from its folder or a
+JSON file, with the defaults filled in.
+
+```ts
+readCandidate(target: string): Candidate
+```
+
+Throws a `CandidateError` that names the file and the field when something is
+wrong with it, which makes it a quick check in an app's own tests:
+
+```ts
+test('the app can be certified', () => {
+  readCandidate(import.meta.dirname)
+})
+```
+
+## parseCandidate
+
+The same, for JSON that has been read already. `file` is where it came from:
+paths in it are relative to that, and a `package.json` is read as one.
+
+```ts
+parseCandidate(parsed: unknown, file: string): Candidate
+```
+
+## Constants
+
+| Constant | What it has |
+| --- | --- |
+| `REQUIREMENTS` | the `id`, `title` and `summary` of each, in order |
+| `REVIEW` | what [a person looks at](/certifying/security#what-a-person-looks-at) |
+| `ATTRIBUTION` | how small the line [on the Basic plan](/certifying/white-label#the-basic-plan) has to be: `fontSize`, `imageHeight`, `perPage` |
+| `PLACEHOLDERS` | [what can be filled in](/reference/configuration#what-can-be-filled-in), and what each is |
+
+`Candidate`, `Placeholder`, `Report`, `RequirementResult`, `Check` and
+`RequirementId` are exported as types.

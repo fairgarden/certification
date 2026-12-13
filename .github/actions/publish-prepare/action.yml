@@ -1,0 +1,45 @@
+name: Prepare for publishing
+description: Install dependencies and build, so the package is ready to publish.
+
+# Kept as an action rather than repeated steps: npm trusted publishing pins one
+# workflow file per package, so the canary and release jobs both have to share
+# this.
+
+runs:
+  using: composite
+  steps:
+    # Pin these to a commit sha once Renovate is watching the repository. The
+    # checkout in the workflow is pinned already, because it handles credentials.
+    #
+    # No `version` here: the `packageManager` field in package.json is what
+    # pins pnpm, and giving both makes this action refuse to choose.
+    - uses: pnpm/action-setup@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        # Inline rather than `node-version-file`, so this action works in a
+        # repository that has no `.nvmrc`.
+        node-version: 22
+        # No `registry-url`. Given one, setup-node writes an .npmrc
+        # with `_authToken=${NODE_AUTH_TOKEN}` and, with no token to put
+        # there, exports a placeholder. npm then publishes with that instead of
+        # exchanging the Actions OIDC token, and the registry answers
+        # `E404 Not Found - PUT`. Trusted publishing needs npm to find no
+        # credentials at all; npmjs.org is the default registry anyway.
+
+    # Trusted publishing needs npm 11.5.1 or later, which Node 22 does not ship.
+    - name: Update npm
+      shell: bash
+      run: npm install -g npm@^11.5.1
+
+    # Every module commits a lockfile of its own, and what is published is
+    # built from exactly that.
+    - name: Install
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Build
+      shell: bash
+      # A module that is consumed as source has nothing to build; one that ships
+      # a `dist` does. Neither should have to edit this file.
+      run: pnpm run --if-present build

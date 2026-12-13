@@ -1,0 +1,65 @@
+# Certifying an app
+
+A certified app can be added to an organization's services, and to the people
+who use them it is one more of the same.
+
+## What it has to meet
+
+| Requirement | In short |
+| --- | --- |
+| [Works with the other services](/certifying/integration) | Signs people in with the id service, whatever they share, and signs them out again |
+| [OIDC only](/certifying/oidc-only) | Nobody is asked for a password |
+| [Custom domain](/certifying/custom-domain) | Works on the organization's own domain |
+| [Mobile web view](/certifying/mobile) | Fits a phone, and works inside another app |
+| [White-label](/certifying/white-label) | Goes by the organization's name, with at most a small line about its maker on the Basic plan |
+| [Basic security audit](/certifying/security) | Passes the checks here, and then a person's review |
+
+## How it goes
+
+1. **Add it to a distribution.** An app built as a module is added with
+   `pnpm dist add-module`. Any other only needs a file
+   [describing it](/certifying/describing).
+2. **Say how to certify it**: who makes it, which pages it has, and how it is
+   told where things are.
+3. **Run the checks**, and put right what they find.
+
+   ```bash
+   pnpm certify app apps/events
+   pnpm certify app ../events/certification.json
+   ```
+
+4. **Have it reviewed.** Someone who did not write the app goes through the list
+   at the end of the report.
+
+```
+Events (events), modular and monolith
+
+  ✓ Works with the other services
+  ✓ OIDC only, with no password input
+  ✗ Custom domain
+      serves its pages at the domain it is given, and says they are there (modular)
+        It has an address other than the one it is served at:
+        - http://events.garden.localhost:3240/ says it is at https://events.acme.app/
+  ✓ Mobile web view
+  ✓ White-label
+  ✓ Basic security audit
+
+Not ready to be certified.
+```
+
+## Passing is not being certified
+
+It means the app is ready for its review. A machine can tell that a page is
+closed to someone signed out. It cannot tell whether one member can read
+another's. [The report](/reference/report) lists what is left for a person, with
+a box for each.
+
+## What is looked at
+
+Each check that is about pages opens every one it can find, as someone signed
+out and then as someone signed in: the pages the app names, and those they link
+to, up to 40 each way. The report says when there were more. A page nothing
+links to is only found when it is named.
+
+Every check is made in both [kinds of deployment](/overview/deployments), unless
+`--mode` picks one. An app that is not a module runs on its own beside either.

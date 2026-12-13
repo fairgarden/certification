@@ -1,0 +1,62 @@
+# What it starts
+
+Every run builds the distribution around it, starts it on this machine, and
+stops it when the tests are done.
+
+## Two ways to deploy
+
+| `--mode` | What is started | Where |
+| --- | --- | --- |
+| `modular` | each app by itself | `id.garden.localhost:3210`, `members.garden.localhost:3220` |
+| `monolith` | `apps/monolith`, with every app in it | `garden.localhost:3200`, at `/id`, `/members` and the rest |
+
+Without `--mode` it is both, one after the other. A distribution with no
+monolith has only the first.
+
+In `modular` the services are different origins on one site, as subdomains are
+in a real deployment. In `monolith` they are one origin, and are told only what
+a monolith cannot work out: it enrolls the apps it mounts by itself, and the
+tests rely on that.
+
+## Names that belong to nobody
+
+The organization is called Orchard Street Garden, on `garden.localhost`. Both
+are made up for the run, so an app that has a name or an address written into
+it is found out.
+
+Browsers take every name under `.localhost` for this machine. The services have
+to as well, since they call one another. Linux with systemd does; where the
+system does not, `fg-certify` stops and says what to add to `/etc/hosts`.
+
+## Nothing real is touched
+
+- **Databases** are new and empty, in a temporary folder that is removed after.
+- **Email** stays in the id service's mock mailbox, where the tests read it.
+- **What your shell and `.env.local` files say** about databases, mail servers
+  and file stores is not used.
+
+It does build into each app's own `.next`, as `pnpm build` does. Do not run it
+while something else is building the same apps, such as their own browser tests.
+`--no-build` tests whatever was built last, so it is only as good as that build.
+
+## The policy
+
+The services run the distribution's own policy, as they do when deployed. The
+tests of joining expect what members' built-in rules say: that anyone with a
+verified email address may. An organization that asks for more, such as a
+referral, can run the built-in rules instead:
+
+```bash
+FG_POLICY_BUNDLE=none pnpm certify distribution
+```
+
+Its own rules have tests of their own, with `pnpm dist policy test`.
+
+## Harvest
+
+Two services are not enough to see what one shares with another, so there is a
+third beside them in either mode. Harvest signs in with the id service as any
+app does, and belongs to no module.
+
+It is `src/reference/service.ts` in this module: one file with no framework, and
+the smallest app that can be certified. Read it for an example of one.

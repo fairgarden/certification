@@ -1,0 +1,47 @@
+# In CI
+
+Run the tests between modules on every pull request that moves one. They need
+the modules, a browser and nothing else.
+
+```yaml
+strategy:
+  fail-fast: false
+  matrix:
+    mode: [modular, monolith]
+steps:
+  - uses: actions/checkout@v6
+    with:
+      submodules: true
+  - uses: pnpm/action-setup@v4
+  - uses: actions/setup-node@v4
+    with:
+      node-version: 22
+  - run: pnpm install --frozen-lockfile
+  - run: pnpm --filter @fairgarden/certification exec playwright install --with-deps chromium
+  - run: pnpm certify distribution --mode ${{ matrix.mode }}
+  - uses: actions/upload-artifact@v4
+    if: failure()
+    with:
+      name: certification-${{ matrix.mode }}
+      path: certification-report
+```
+
+A job for each mode says at a glance which kind of deployment broke. Where `CI`
+is set, a test between modules that fails is tried once more before it counts.
+
+## When one fails
+
+`certification-report` has a trace of each test that failed: every page, request
+and message, in order.
+
+```bash
+pnpm --filter @fairgarden/certification exec playwright show-trace <trace.zip>
+```
+
+## An app, in its own CI
+
+To certify an app on its own pull requests, check out a distribution, put the
+app in it or [describe it in a file](/certifying/describing), and run
+`fg-certify app` there. It [exits](/reference/commands#exit-codes) with 1 until
+every requirement is met. A check is never tried again: something that works
+every other time does not work.
