@@ -15,7 +15,7 @@ could use. It is not a penetration test.
 | **Its keys** | What it publishes is the public half of each, for `ES256`, `PS256` or `EdDSA` |
 | **Member pages** | Each of `memberPages` is closed to someone signed out |
 | **A sign-in it did not start** | A made-up code signs nobody in. Nor does a real one begun in another browser: `state` has to belong to the browser that asked |
-| **Who answered** | An answer whose `iss` is not the id service is refused, whatever else is right about it |
+| **Who answered** | An answer whose `iss` is not the id service, or that has none, is refused, whatever else is right about it |
 | **Redirects** | No address can be made that has the app send people to another site |
 | **Scripts** | Nothing that comes in an address runs on a page |
 | **What it shows** | No `.env`, no `.git`, no stack trace when something is asked of it that makes no sense |

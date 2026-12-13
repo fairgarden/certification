@@ -67,6 +67,7 @@ export const FLAWS = [
   'open-member-page',
   'unbound-callback',
   'ignores-issuer',
+  'accepts-no-issuer',
   'open-redirect',
   'reflects-input',
   'exposed-files',
@@ -322,7 +323,8 @@ const routes: Record<string, Handler> = {
     }
     const configuration = await oidc()
     const answered = new URL(`${URL_}${url.pathname}${url.search}`)
-    if (has('ignores-issuer')) answered.searchParams.set('iss', ID_URL)
+    const issuer = answered.searchParams.get('iss')
+    if (issuer === null ? has('accepts-no-issuer') : has('ignores-issuer')) answered.searchParams.set('iss', ID_URL)
     const DPoP = client.getDPoPHandle(configuration, await client.randomDPoPKeyPair('ES256'))
     const tokens = await client
       .authorizationCodeGrant(

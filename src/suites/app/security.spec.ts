@@ -176,7 +176,7 @@ test.describe('security', { tag: tagOf('security') }, () => {
     await victim.context().close()
   })
 
-  test('takes no answer that says it is from somebody else', async ({ page, context }) => {
+  test('takes no answer that does not say it is from the id service', async ({ page, context }) => {
     await newPerson(page, 'issuer')
     await enter(page, app)
     const member = await landingOf(page, app)
@@ -185,17 +185,26 @@ test.describe('security', { tag: tagOf('security') }, () => {
     // they share with it agreed already, so it answers at once.
     const here = new Set((await context.cookies(app.url)).filter(({ httpOnly }) => httpOnly).map(({ name }) => name))
     const known = (await context.cookies(id.url)).filter(({ name }) => !here.has(name))
-    const again = await (await otherBrowser(context, known)).newPage()
-    const answer = await stoppedAtCallback(again)
-    expect(answer.searchParams.get('iss'), 'who the id service says it is').toBe(id.url)
-    answer.searchParams.set('iss', ELSEWHERE)
-    await again.goto(answer.href).catch(() => {})
 
-    // Seen without the id service's session, which would sign them in again.
-    const left = await (await otherBrowser(context, await again.context().cookies(app.url))).newPage()
-    await expectSignedOut(left, app, member, 'took an answer from another issuer: check `iss`')
-    await again.context().close()
-    await left.context().close()
+    const took: string[] = []
+    const answers: Array<[what: string, change: (answer: URL) => void]> = [
+      ['one from another issuer: compare `iss` with the id service’s', ({ searchParams }) => searchParams.set('iss', ELSEWHERE)],
+      // The id service says that it always has one, so one without it is not its own (RFC 9207).
+      ['one with no issuer: refuse it when `iss` is missing, too', ({ searchParams }) => searchParams.delete('iss')],
+    ]
+    for (const [what, change] of answers) {
+      const again = await (await otherBrowser(context, known)).newPage()
+      const answer = await stoppedAtCallback(again)
+      expect(answer.searchParams.get('iss'), 'who the id service says it is').toBe(id.url)
+      change(answer)
+      await again.goto(answer.href).catch(() => {})
+      // Seen without the id service's session, which would sign them in again.
+      const left = await (await otherBrowser(context, await again.context().cookies(app.url))).newPage()
+      if ((await landingOf(left, app)) === member) took.push(what)
+      await again.context().close()
+      await left.context().close()
+    }
+    expectNone(took, 'It took an answer that is not the id service’s')
   })
 
   test('sends nobody on to another site', async ({ page }) => {
