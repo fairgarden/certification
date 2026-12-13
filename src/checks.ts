@@ -1,5 +1,6 @@
 import { devices, type APIRequestContext, type Page, type Response } from '@playwright/test'
 import { open } from './pages.ts'
+import { isAt } from './people.ts'
 
 /**
  * What can be wrong with a page, or with how a service answers, whoever made
@@ -77,7 +78,9 @@ export const watchTitle = (page: Page): Promise<unknown> =>
 
 /** How long the page that is open has been without a title, if it was for long enough to see. */
 export const untitledFor = async (page: Page): Promise<number | undefined> => {
-  const longest = await page.evaluate(() => (window as unknown as { untitled?: { longest: number } }).untitled?.longest ?? 0)
+  const longest = await page.evaluate(() => (window as unknown as { untitled?: { longest: number } }).untitled?.longest)
+  // Not knowing is not the same as never.
+  if (longest === undefined) throw new Error(`Nothing has been watching the title of ${page.url()}: see watchTitle.`)
   return longest > UNTITLED_MS ? Math.round(longest) : undefined
 }
 
@@ -120,6 +123,18 @@ export const missingHeaders = (response: Pick<Response, 'headers' | 'url'>): str
     ...(isSniffed(response) ? ['has no X-Content-Type-Options: nosniff'] : []),
     ...(response.url().startsWith('https:') && !headers['strict-transport-security'] ? ['has no Strict-Transport-Security'] : []),
   ]
+}
+
+/**
+ * Look at every page of a service's that a browser is sent, however it comes to
+ * it: by an address, a link, or on the way somewhere else.
+ */
+export const watchDocuments = (page: Page, service: { url: string }, look: (response: Response) => void): void => {
+  page.on('response', (response) => {
+    if (response.request().resourceType() !== 'document' || !isAt(response.url(), service)) return
+    // One that only sends the browser on is nothing to frame, or to read.
+    if (/html/.test(response.headers()['content-type'] ?? '') && !response.headers().location) look(response)
+  })
 }
 
 /** Whether a browser is left to guess what an answer is. */

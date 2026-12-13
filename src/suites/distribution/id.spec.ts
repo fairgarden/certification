@@ -15,9 +15,10 @@ import {
   TOKEN,
   tracesShown,
   untitledFor,
+  watchDocuments,
   watchTitle,
 } from '../../checks.ts'
-import { eachPage, eachPageEitherWay, expectNone, mentions, pageAt, smallTargets, type Site } from '../../pages.ts'
+import { eachPage, eachPageEitherWay, expectNone, mentions, pageAt, smallTargets, type Begin, type Site } from '../../pages.ts'
 import {
   arriveAt,
   consentFor,
@@ -68,9 +69,14 @@ const STEPS = [
 /**
  * Go through signing up, in and out, as somebody on the way into Harvest, and
  * `look` at each step. They are nowhere else: each is only there while someone
- * is at it.
+ * is at it. `begin` is for the other device they come back on.
  */
-const eachStep = async (page: Page, browser: Browser, look: (page: Page, step: (typeof STEPS)[number]) => Promise<void>) => {
+const eachStep = async (
+  page: Page,
+  browser: Browser,
+  look: (page: Page, step: (typeof STEPS)[number]) => Promise<void>,
+  begin?: Begin
+) => {
   const seen: string[] = []
   const at = async (opened: Page, step: (typeof STEPS)[number]) => {
     seen.push(step)
@@ -107,6 +113,7 @@ const eachStep = async (page: Page, browser: Browser, look: (page: Page, step: (
   const context = await browser.newContext()
   await readsEnglish(context)
   const device = await context.newPage()
+  await begin?.(device)
   await device.goto(signIn)
   await giveEmail(device, email)
   await expect(device.getByRole('heading', { name: 'Check your email' })).toBeVisible()
@@ -169,23 +176,41 @@ test('the id service goes by the organization’s name, and never by its maker�
     if (untitled) problems.add(`the tab has no title for ${untitled} ms on the way to ${where}`)
     for (const { kind, text } of await mentions(opened, MAKER)) problems.add(`${kind} “${text}”, at ${where}`)
   }
-  await eachStep(page, browser, look)
+  await eachStep(page, browser, look, watchTitle)
   await newPerson(page, 'id-name')
-  await eachPageEitherWay(page, browser, site, async (opened, { url }) => {
-    // It shows whose rules these are and the rules themselves, in which both
-    // the organization and the services have the names they have.
-    if (!new URL(url).pathname.endsWith('/policy')) await look(opened, url)
-  })
+  await eachPageEitherWay(
+    page,
+    browser,
+    site,
+    async (opened, { url }) => {
+      // It shows whose rules these are and the rules themselves, in which both
+      // the organization and the services have the names they have.
+      if (!new URL(url).pathname.endsWith('/policy')) await look(opened, url)
+    },
+    { begin: watchTitle }
+  )
   expectNone(problems, 'It is not white-label')
 })
 
 test('the id service tells the browser what may be done with its answers', async ({ page, browser }) => {
   test.slow()
-  await newPerson(page, 'id-headers')
   const missing = new Set<string>()
-  await eachPageEitherWay(page, browser, site, async (_opened, { url, response }) => {
-    for (const problem of missingHeaders(response)) missing.add(`${url} ${problem}`)
-  })
+  const seen = new Set<string>()
+  // Whatever they come to on the way, and not only what has an address to open:
+  // nothing matters more to keep out of a frame than being asked what to share.
+  const begin = (opened: Page) =>
+    watchDocuments(opened, id, (response) => {
+      const { pathname } = new URL(response.url())
+      const where = pathname.replace(/(\/interaction\/)[^/]+/, '$1…')
+      seen.add(where)
+      for (const problem of missingHeaders(response)) missing.add(`${where} ${problem}`)
+    })
+  begin(page)
+  await eachStep(page, browser, async () => {}, begin)
+  await newPerson(page, 'id-headers')
+  await eachPageEitherWay(page, browser, site, async () => {}, { begin })
+  const mount = new URL(id.url).pathname.replace(/\/$/, '')
+  for (const where of ['/interaction/…', ...site.memberPages]) expect([...seen], 'the pages looked at').toContain(`${mount}${where}`)
   const { jwks_uri: jwks } = await (await page.request.get(`${id.url}/.well-known/openid-configuration`)).json()
   // A service's page may frame these, to renew a sign-in. What they are is still not to be guessed.
   for (const url of [`${id.url}/.well-known/openid-configuration`, jwks, `${id.url}/api/v1alpha1`]) {
@@ -206,15 +231,16 @@ test('the id service keeps a session, and every token, from scripts', async ({ p
   await readable.close()
 
   const found = new Set<string>()
-  await eachPage(
-    page,
-    site,
-    async ({ url }) => {
-      if (TOKEN.test(await keptForScripts(page))) found.add(`a token where scripts can read it, on ${url}`)
-      if (TOKEN.test(await (await page.request.get(url)).text())) found.add(`a token in ${url}`)
-    },
-    { memberPages: true }
-  )
+  const look = async (opened: Page, where: string) => {
+    if (TOKEN.test(await keptForScripts(opened))) found.add(`a token where scripts can read it, at ${where}`)
+    if (TOKEN.test(await opened.content())) found.add(`a token in the page, at ${where}`)
+    if (TOKEN.test(opened.url())) found.add(`a token in the address, at ${where}`)
+  }
+  await eachPage(page, site, ({ url }) => look(page, url), { memberPages: true })
+  // As somebody new, who is nobody to the id service yet.
+  const another = await browser.newContext()
+  await eachStep(await another.newPage(), browser, look)
+  await another.close()
   expectNone(found, 'The browser is given')
 })
 
@@ -222,9 +248,14 @@ test('no address made from the id service’s runs a script, or leads off to ano
   // Every page, several times over.
   test.slow()
   await newPerson(page, 'id-addresses')
-  expectNone(await scriptsRun(page, [...everyPage, pageAt(site, site.callback)]), 'A script in its address runs on')
+  // A sign-in they are in the middle of, which is one page at every step.
+  await page.goto(`${harvest.url}${harvest.signIn}`)
+  await expect(consentFor(page, harvest)).toBeVisible()
+  const { origin, pathname } = new URL(page.url())
+  const addresses = [...everyPage, `${origin}${pathname}`]
+  expectNone(await scriptsRun(page, [...addresses, pageAt(site, site.callback)]), 'A script in its address runs on')
   expectNone(
-    await sentElsewhere(page, [...everyPage, pageAt(site, site.signIn), pageAt(site, site.signOut.path)]),
+    await sentElsewhere(page, [...addresses, pageAt(site, site.signIn), pageAt(site, site.signOut.path)]),
     'An address can be made that has it send people to'
   )
 })

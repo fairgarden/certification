@@ -119,16 +119,24 @@ export const eachPage = async (
   return visited
 }
 
-/** Visit every page twice: as someone signed out, in a browser of their own, and as whoever `page` is. */
+/** Something to set up in a browser before it opens anything, such as a watch on what it is sent. */
+export type Begin = (page: Page) => unknown
+
+/**
+ * Visit every page twice: as someone signed out, in a browser of their own, and
+ * as whoever `page` is. `begin` is for that browser; `page` is the caller's to
+ * set up.
+ */
 export const eachPageEitherWay = async (
   page: Page,
   browser: Browser,
   app: Site,
   look: (page: Page, opened: Opened, who: 'signed in' | 'signed out') => Promise<void>,
-  options: { extra?: string[] } = {}
+  { begin, ...options }: { extra?: string[]; begin?: Begin } = {}
 ): Promise<void> => {
   const context = await browser.newContext()
   const stranger = await context.newPage()
+  await begin?.(stranger)
   await eachPage(stranger, app, (opened) => look(stranger, opened, 'signed out'), options)
   await context.close()
   await eachPage(page, app, (opened) => look(page, opened, 'signed in'), { memberPages: true, ...options })
