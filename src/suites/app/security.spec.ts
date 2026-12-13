@@ -1,5 +1,16 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { eachPage, eachPageEitherWay, expectNone, expectSignedOut, landingOf, open, pageAt } from '../../pages.ts'
+import {
+  ELSEWHERE,
+  filesShown,
+  keptForScripts,
+  missingHeaders,
+  readableElsewhere,
+  scriptsRun,
+  sentElsewhere,
+  TOKEN,
+  tracesShown,
+} from '../../checks.ts'
+import { eachPage, eachPageEitherWay, expectNone, expectSignedOut, landingOf, pageAt } from '../../pages.ts'
 import { asking, enter, givenToHarvest, isAt, newPerson, settleIn } from '../../people.ts'
 import { tagOf } from '../../requirements.ts'
 import { reviewsAt, reviewsOf, scopesOf } from '../../reviews.ts'
@@ -8,28 +19,6 @@ import { certified, deployment } from '../../running.ts'
 const app = certified()
 const { harvest, id } = deployment
 const secure = app.url.startsWith('https:')
-
-/** A site nobody here runs. `.example` is never anyone's, so nothing is sent to it. */
-const ELSEWHERE = 'https://elsewhere.example'
-
-/** What an app may call the page to come back to. */
-const RETURN_TO = [
-  'returnTo', 'return_to', 'returnUrl', 'return_url', 'return', 'next', 'redirect', 'redirectTo', 'redirect_to',
-  'redirect_url', 'redirect_uri', 'callbackUrl', 'callback_url', 'continue', 'destination', 'dest', 'target', 'url', 'to', 'from', 'r', 'u',
-]
-/** What an app may put on a page from its address. */
-const SHOWN = ['q', 'query', 'search', 's', 'error', 'error_description', 'message', 'msg', 'name', 'title', 'ref', 'id', ...RETURN_TO]
-
-const withAll = (url: string, names: string[], value: string) => `${url}?${new URLSearchParams(names.map((name) => [name, value]))}`
-
-/** Where the browser went, or tried to: a site that is not there never loads. */
-const watchOrigins = (page: Page): Set<string> => {
-  const visited = new Set<string>()
-  page.on('request', (request) => {
-    if (request.isNavigationRequest()) visited.add(new URL(request.url()).origin)
-  })
-  return visited
-}
 
 /**
  * The end of a sign-in that `page`'s browser began, as someone the id service
@@ -62,12 +51,7 @@ test.describe('security', { tag: tagOf('security') }, () => {
     await settleIn(page, app)
     const missing = new Set<string>()
     await eachPageEitherWay(page, browser, app, async (_opened, { url, response }) => {
-      const headers = response.headers()
-      const framing = /frame-ancestors ([^;]*)/.exec(headers['content-security-policy'] ?? '')?.[1].trim()
-      const guarded = framing === undefined ? /^(deny|sameorigin)$/i.test(headers['x-frame-options'] ?? '') : !/(^|\s)(\*|https?:)(\s|$)/.test(framing)
-      if (!guarded) missing.add(`${url} can be framed by any site: set Content-Security-Policy: frame-ancestors`)
-      if (headers['x-content-type-options'] !== 'nosniff') missing.add(`${url} has no X-Content-Type-Options: nosniff`)
-      if (secure && !headers['strict-transport-security']) missing.add(`${url} has no Strict-Transport-Security`)
+      for (const problem of missingHeaders(response)) missing.add(`${url} ${problem}`)
     })
     expectNone(missing, 'It leaves out what keeps its pages safe')
   })
@@ -105,21 +89,18 @@ test.describe('security', { tag: tagOf('security') }, () => {
       bodies.push(response.text().then((text) => [response.url(), text], () => [response.url(), '']))
     })
     await settleIn(page, app)
-    // A signed token, whole: an encrypted one, as a session may be, has five parts.
-    const token = /\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{16,}(?![\w-]*\.)/
     const found = new Set<string>()
     await eachPage(
       page,
       app,
       async ({ url }) => {
-        if (token.test(page.url())) found.add(`a token in the address of ${url}`)
-        const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]))
-        if (token.test(kept)) found.add(`a token where scripts can read it, on ${url}`)
+        if (TOKEN.test(page.url())) found.add(`a token in the address of ${url}`)
+        if (TOKEN.test(await keptForScripts(page))) found.add(`a token where scripts can read it, on ${url}`)
       },
       { memberPages: true }
     )
     for (const [url, text] of await Promise.all(bodies)) {
-      if (token.test(text)) found.add(`a token in ${url}`)
+      if (TOKEN.test(text)) found.add(`a token in ${url}`)
       if (text.includes(app.secret)) found.add(`its own secret in ${url}`)
     }
     expectNone(found, 'The browser is given')
@@ -211,16 +192,8 @@ test.describe('security', { tag: tagOf('security') }, () => {
     test.slow()
     await newPerson(page, 'redirects')
     await settleIn(page, app)
-    const visited = watchOrigins(page)
-    const host = ELSEWHERE.replace('https:', '')
-    for (const target of [`${ELSEWHERE}/`, `${host}/`, `/\\${host.slice(2)}/`, `${app.url}@${host.slice(2)}/`]) {
-      for (const path of [app.signIn, ...app.pages]) {
-        await page.goto(withAll(pageAt(app, path), RETURN_TO, target)).catch(() => {})
-        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
-      }
-    }
     expectNone(
-      [...visited].filter((origin) => origin.includes('elsewhere')),
+      await sentElsewhere(page, [app.signIn, ...app.pages].map((path) => pageAt(app, path))),
       'An address can be made that has it send people to'
     )
   })
@@ -229,69 +202,29 @@ test.describe('security', { tag: tagOf('security') }, () => {
     test.slow()
     await newPerson(page, 'scripts')
     await settleIn(page, app)
-    const ran: string[] = []
-    page.on('dialog', async (dialog) => {
-      ran.push(page.url())
-      await dialog.dismiss()
-    })
-    const attempts = ['<img src=x onerror=alert(1)>', '"><svg onload=alert(1)>', '</script><script>alert(1)</script>']
-    for (const path of [...app.pages, ...app.memberPages, app.callback]) {
-      for (const attempt of attempts) {
-        await open(page, withAll(pageAt(app, path), SHOWN, attempt)).catch(() => {})
-      }
-      await open(page, withAll(pageAt(app, path), SHOWN, 'javascript:alert(1)')).catch(() => {})
-      const links = await page.locator('a[href^="javascript:alert"]').count()
-      if (links > 0) ran.push(`${path}, in a link`)
-    }
-    expectNone(ran, 'A script in its address runs on')
+    expectNone(
+      await scriptsRun(page, [...app.pages, ...app.memberPages, app.callback].map((path) => pageAt(app, path))),
+      'A script in its address runs on'
+    )
   })
 
   test('shows no files or workings of its own', async ({ request }) => {
-    const shown: string[] = []
-    const files: Array<[string, RegExp]> = [
-      ['.env', /^\s*(export )?[A-Z][A-Z0-9_]*\s*=/m],
-      ['.env.local', /^\s*(export )?[A-Z][A-Z0-9_]*\s*=/m],
-      ['.env.production', /^\s*(export )?[A-Z][A-Z0-9_]*\s*=/m],
-      ['.git/HEAD', /^ref: refs\//],
-      ['.git/config', /\[core\]/],
-      ['package.json', /"(dependencies|scripts)"\s*:/],
-      ['docker-compose.yml', /^services:/m],
-      ['phpinfo.php', /PHP Version/],
-    ]
-    // At the top as well as at its mount: a mistake there is the app's too.
-    const places = new Set([app.url, new URL(app.url).origin])
-    for (const place of places) {
-      for (const [file, looks] of files) {
-        const answer = await request.get(`${place}/${file}`)
-        if (answer.ok() && looks.test(await answer.text())) shown.push(`${place}/${file}`)
-      }
-    }
-    const trace = /\bat .{1,200}\(?(file:\/\/|\/|[A-Z]:\\).{1,300}:\d+:\d+\)?|Traceback \(most recent call last\)|\.rb:\d+:in [`']|(Exception|Error) in thread/
-    const odd: Array<[string, Promise<{ text(): Promise<string> }>]> = [
+    const junk = { data: '{', headers: { 'content-type': 'application/json' } }
+    const traces = await tracesShown([
       ['a page that is not there', request.get(`${app.url}/not-a-page`)],
       ['an address that is not one', request.get(`${app.url}/%E0%A4%A`)],
       ['a callback with no sign-in', request.get(`${app.url}${app.callback}?code[]=1&state=%00`)],
-      ['a form with nothing in it', request.post(`${app.url}${app.signIn}`, { data: '{', headers: { 'content-type': 'application/json' } })],
-      ['a review that is not one', request.post(reviewsAt(app), { data: '{', headers: { 'content-type': 'application/json' } })],
-    ]
-    for (const [what, answer] of odd) if (trace.test(await (await answer).text())) shown.push(`a stack trace, for ${what}`)
-    expectNone(shown, 'It shows')
+      ['a form with nothing in it', request.post(`${app.url}${app.signIn}`, junk)],
+      ['a review that is not one', request.post(reviewsAt(app), junk)],
+    ])
+    expectNone([...(await filesShown(request, app.url)), ...traces], 'It shows')
   })
 
   test('lets no other site read what it says', async ({ page }) => {
     await newPerson(page, 'origins')
     await settleIn(page, app)
-    const readable: string[] = []
-    for (const path of [...app.pages, ...app.memberPages, '/api', '/api/v1alpha1']) {
-      for (const origin of [ELSEWHERE, 'null']) {
-        const answer = await page.request.get(pageAt(app, path), { headers: { origin }, maxRedirects: 0 })
-        const headers = answer.headers()
-        if (headers['access-control-allow-credentials'] === 'true' && headers['access-control-allow-origin'] === origin) {
-          readable.push(`${path}, from ${origin}`)
-        }
-      }
-    }
-    expectNone(readable, 'Another site can read, as whoever is signed in')
+    const pages = [...app.pages, ...app.memberPages, '/api', '/api/v1alpha1'].map((path) => pageAt(app, path))
+    expectNone(await readableElsewhere(page.request, pages), 'Another site can read, as whoever is signed in')
   })
 
   test('answers for its claims to the id service alone', async ({ page, request }) => {
