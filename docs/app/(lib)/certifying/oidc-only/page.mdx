@@ -35,7 +35,7 @@ and the id service takes nothing less:
    `private_key_jwt`.
 2. Send the browser to the authorization endpoint with the `request_uri` that came
    back.
-3. When it returns, check `state`, and that `iss` is the id service.
+3. When it returns, check `state`, and that `iss` is there and is the id service.
 4. Exchange the code with the code verifier, the same key, and a DPoP proof. The
    tokens then work only with the key that proof was made with.
 
