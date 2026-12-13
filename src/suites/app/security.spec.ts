@@ -31,6 +31,23 @@ const watchOrigins = (page: Page): Set<string> => {
   return visited
 }
 
+/**
+ * The end of a sign-in that `page`'s browser began, as someone the id service
+ * and the app know: the address it would have gone to next, with a code that
+ * has not been used.
+ */
+const stoppedAtCallback = async (page: Page): Promise<URL> => {
+  const callback = `${app.url}${app.callback}?`
+  let next = `${app.url}${app.signIn}`
+  for (let hops = 0; hops < 10 && !next.startsWith(callback); hops += 1) {
+    const { location } = (await page.request.get(next, { maxRedirects: 0 })).headers()
+    expect(location, `${next} goes on to somewhere`).toBeTruthy()
+    next = new URL(location, next).href
+  }
+  expect(next, 'the id service sends them back to it').toContain(callback)
+  return new URL(next)
+}
+
 /** A browser with nothing of this one's, or only the cookies given. */
 const otherBrowser = async (context: BrowserContext, cookies: Awaited<ReturnType<BrowserContext['cookies']>> = []) => {
   const other = await context.browser()!.newContext()
@@ -103,10 +120,31 @@ test.describe('security', { tag: tagOf('security') }, () => {
     )
     for (const [url, text] of await Promise.all(bodies)) {
       if (token.test(text)) found.add(`a token in ${url}`)
-      if (text.includes(app.clientSecret)) found.add(`its client secret in ${url}`)
+      if (text.includes(app.secret)) found.add(`its own secret in ${url}`)
     }
     expectNone(found, 'The browser is given')
     await context.close()
+  })
+
+  test('publishes only the public half of its keys', async ({ request }) => {
+    // Asked to sign someone in first, as an app may make its keys when it comes
+    // to need them. Not waited for: the id service lets nobody in to an app
+    // that publishes the rest of one, and this is to say why.
+    await request.get(`${app.url}${app.signIn}`, { maxRedirects: 0 })
+    const answer = await request.get(`${app.url}${app.jwks}`)
+    expect(answer.status(), `${app.jwks} is where its keys are`).toBe(200)
+    const { keys } = (await answer.json()) as { keys: Array<Record<string, string>> }
+    expect(keys.length, 'how many keys it has').toBeGreaterThan(0)
+    expectNone(
+      keys.flatMap(({ kid, kty, alg, ...rest }) => [
+        ...['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k']
+          .filter((name) => name in rest)
+          .map((name) => `the private part of ${kid}, “${name}”`),
+        ...(kty === 'oct' ? [`${kid}, which is a shared secret and no key pair`] : []),
+        ...(alg !== undefined && !['ES256', 'PS256', 'EdDSA', 'Ed25519'].includes(alg) ? [`${kid}, for ${alg}, which FAPI 2.0 does not allow`] : []),
+      ]),
+      `It publishes, at ${app.jwks}`
+    )
   })
 
   test('keeps its members’ pages for someone signed in', async ({ page, context }) => {
@@ -133,17 +171,40 @@ test.describe('security', { tag: tagOf('security') }, () => {
 
     // Someone's own sign-in, stopped just before the end, and the rest of it
     // sent to somebody else, who would then be in their account.
-    let next = `${app.url}${app.signIn}`
-    for (let hops = 0; hops < 10 && !next.startsWith(`${callback}?`); hops += 1) {
-      const answer = await page.request.get(next, { maxRedirects: 0 })
-      const { location } = answer.headers()
-      expect(location, `${next} goes on to somewhere`).toBeTruthy()
-      next = new URL(location, next).href
-    }
-    expect(next, 'the id service sends them back to it').toContain(`${callback}?`)
-    await victim.goto(next).catch(() => {})
+    await victim.goto((await stoppedAtCallback(page)).href).catch(() => {})
     await expectSignedOut(victim, app, member, 'finished a sign-in that another browser began: tie `state` to the browser')
     await victim.context().close()
+  })
+
+  test('takes no answer that does not say it is from the id service', async ({ page, context }) => {
+    await newPerson(page, 'issuer')
+    await enter(page, app)
+    const member = await landingOf(page, app)
+
+    // Someone the id service knows, who is not signed in here any more: what
+    // they share with it agreed already, so it answers at once.
+    const here = new Set((await context.cookies(app.url)).filter(({ httpOnly }) => httpOnly).map(({ name }) => name))
+    const known = (await context.cookies(id.url)).filter(({ name }) => !here.has(name))
+
+    const took: string[] = []
+    const answers: Array<[what: string, change: (answer: URL) => void]> = [
+      ['one from another issuer: compare `iss` with the id service’s', ({ searchParams }) => searchParams.set('iss', ELSEWHERE)],
+      // The id service says that it always has one, so one without it is not its own (RFC 9207).
+      ['one with no issuer: refuse it when `iss` is missing, too', ({ searchParams }) => searchParams.delete('iss')],
+    ]
+    for (const [what, change] of answers) {
+      const again = await (await otherBrowser(context, known)).newPage()
+      const answer = await stoppedAtCallback(again)
+      expect(answer.searchParams.get('iss'), 'who the id service says it is').toBe(id.url)
+      change(answer)
+      await again.goto(answer.href).catch(() => {})
+      // Seen without the id service's session, which would sign them in again.
+      const left = await (await otherBrowser(context, await again.context().cookies(app.url))).newPage()
+      if ((await landingOf(left, app)) === member) took.push(what)
+      await again.context().close()
+      await left.context().close()
+    }
+    expectNone(took, 'It took an answer that is not the id service’s')
   })
 
   test('sends nobody on to another site', async ({ page }) => {

@@ -11,9 +11,11 @@ could use. It is not a penetration test.
 | --- | --- |
 | **Headers** | No other site can frame a page: `Content-Security-Policy: frame-ancestors`, or `X-Frame-Options`. Every page has `X-Content-Type-Options: nosniff`, and over https `Strict-Transport-Security` |
 | **The session** | It is in a cookie scripts cannot read (`HttpOnly`) and other sites cannot use (`SameSite`), and over https `Secure` |
-| **Tokens and secrets** | No signed token is in a page, an address, a readable cookie or the browser's storage, and the client secret is in nothing the app sends |
+| **Tokens and secrets** | No signed token is in a page, an address, a readable cookie or the browser's storage, and the `{secret}` it was given is in nothing it sends |
+| **Its keys** | What it publishes is the public half of each, for `ES256`, `PS256` or `EdDSA` |
 | **Member pages** | Each of `memberPages` is closed to someone signed out |
 | **A sign-in it did not start** | A made-up code signs nobody in. Nor does a real one begun in another browser: `state` has to belong to the browser that asked |
+| **Who answered** | An answer whose `iss` is not the id service, or that has none, is refused, whatever else is right about it |
 | **Redirects** | No address can be made that has the app send people to another site |
 | **Scripts** | Nothing that comes in an address runs on a page |
 | **What it shows** | No `.env`, no `.git`, no stack trace when something is asked of it that makes no sense |

@@ -18,6 +18,7 @@ not here is refused, so a misspelled one does not go unnoticed.
 | `memberPages` | required | pages for [someone signed in](/certifying/describing#a-page-only-members-see) |
 | `signIn` | `/auth/login` | sends the browser to the id service |
 | `callback` | `/auth/callback` | where the id service sends it back |
+| `jwks` | `/auth/jwks` | where it publishes [its keys](/certifying/oidc-only#its-own-keys) |
 | `signOut` | `POST /auth/logout` | a method and a path, such as `GET /logout`; without a method it is POST |
 | `prepare` | none | a JavaScript file that gets someone new [past their first visit](/certifying/describing#past-the-first-visit) |
 | `start` | `next start` | the command that serves it, run by a shell in its folder. Required for an app that is not Next.js |
@@ -38,8 +39,7 @@ In `env` and `start`, a name in braces is replaced by what the run decides:
 | `{port}` | the port to listen on, which it is also given as `PORT` |
 | `{issuer}` | the id service it signs in with |
 | `{clientId}` | what the id service knows it by |
-| `{clientSecret}` | the secret it signs in to the id service with |
-| `{secret}` | a long value, such as for encrypting a session |
+| `{secret}` | a long value of its own, such as for encrypting a session, or the keys it keeps |
 | `{data}` | a folder of its own, empty each time, for an embedded database |
 | `{plan}` | `full`, or `basic` when it may [name its maker](/certifying/white-label#the-basic-plan) |
 

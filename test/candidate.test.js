@@ -23,6 +23,7 @@ test('an app says what it has to, and the rest has defaults', () => {
     memberPages: ['/tickets'],
     signIn: '/auth/login',
     callback: '/auth/callback',
+    jwks: '/auth/jwks',
     signOut: { method: 'POST', path: '/auth/logout' },
     prepare: undefined,
     module: undefined,

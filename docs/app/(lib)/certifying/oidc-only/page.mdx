@@ -12,9 +12,9 @@ id service does not have any: people sign in to it with a passkey or a code.
   whether or not it is showing yet. So are the places a forgotten one tends to
   be, such as `/login`, `/register`, `/forgot-password` and `/admin`, even if
   nothing links to them.
-- **An authorization code, with PKCE.** The app sends people to the id service's
-  authorization endpoint with `response_type=code`, its own `client_id` and
-  `redirect_uri`, an `S256` code challenge, a `state`, and `openid` in the scopes.
+- **FAPI 2.0.** It asks the id service ahead of the browser (PAR), signed with its
+  own key, and sends the browser on with a reference to that request. The id
+  service takes it.
 - **No other account.** Nothing links to Google, Apple, GitHub, Microsoft,
   Facebook or another provider to sign in.
 
@@ -24,12 +24,44 @@ A back office with a password of its own is the one most often forgotten, and th
 most worth having. Sign staff in with the id service as well, and decide what
 they may do by who they are.
 
-## Doing it
+## How it signs in
 
-Use a library that has been certified for OpenID Connect, such as
+Every service does it the same way, to the
+[FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html),
+and the id service takes nothing less:
+
+1. Push the request to the id service, with `openid` in the scopes, an `S256` code
+   challenge, a `state` and a `nonce`, and prove who is asking with
+   `private_key_jwt`.
+2. Send the browser to the authorization endpoint with the `request_uri` that came
+   back.
+3. When it returns, check `state`, and that `iss` is there and is the id service.
+4. Exchange the code with the code verifier, the same key, and a DPoP proof. The
+   tokens then work only with the key that proof was made with.
+
+Use a library that has been certified for it, such as
 [openid-client](https://github.com/panva/openid-client), rather than writing the
-exchange by hand. Find the endpoints from
-`<issuer>/.well-known/openid-configuration`.
+exchange by hand:
 
-The service that comes with this module does all of it in two functions: see
-`GET /auth/login` and `GET /auth/callback` in `src/reference/service.ts`.
+```ts
+const config = await client.discovery(new URL(issuer), clientId, undefined, client.PrivateKeyJwt({ key, kid }))
+const url = await client.buildAuthorizationUrlWithPAR(config, { redirect_uri, scope, state, nonce, code_challenge, code_challenge_method: 'S256' })
+```
+
+The service that comes with this module does all of it: see `GET /auth/login` and
+`GET /auth/callback` in `src/reference/service.ts`.
+
+## Its own keys
+
+An app shares no secret with the id service. It has a key, and publishes the
+public half as a JWK Set at `/auth/jwks`, or wherever
+[`jwks`](/reference/configuration#fields) says. The id service reads it at most once
+a minute, so a new key has to be published for a while before it signs anything.
+
+Publishing the private half by mistake is easy, as a key exported whole looks much
+the same. The id service then lets nobody in to the app, and
+[a check](/certifying/security) says why. Keep the private half encrypted, with a
+secret from the environment.
+
+An app that is only a page, or on a phone, cannot keep a key. It signs in through a
+server of its own.

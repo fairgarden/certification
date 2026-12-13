@@ -10,7 +10,6 @@
     "URL": "{url}",
     "ID_URL": "{issuer}",
     "CLIENT_ID": "{clientId}",
-    "CLIENT_SECRET": "{clientSecret}",
     "NAME": "Tool Library",
     "VENDOR": "Acme Sheds",
     "VENDOR_URL": "https://www.acme-sheds.example/",

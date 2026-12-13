@@ -85,6 +85,22 @@ test('access taken back at the id service is gone at once', async ({ page }) => 
   await expect(consentFor(page, harvest)).toBeVisible()
 })
 
+test('a token that leaks is of no use without the key it was given to', async ({ page, request }) => {
+  await newPerson(page, 'leaks')
+  await enter(page, harvest)
+  const { accessToken, userinfo } = await givenToHarvest(page)
+  // Harvest can use it, and only Harvest.
+  expect(userinfo.status).toBe(200)
+  const { userinfo_endpoint: endpoint } = await (
+    await request.get(`${id.url}/.well-known/openid-configuration`)
+  ).json()
+  for (const scheme of ['Bearer', 'DPoP']) {
+    const answer = await request.get(endpoint, { headers: { authorization: `${scheme} ${accessToken}` } })
+    expect(answer.status(), scheme).toBeGreaterThanOrEqual(400)
+    expect(await answer.text(), scheme).not.toContain('"sub"')
+  }
+})
+
 test('a token from the id service is only good for what it was made for', async ({ page, request }) => {
   await newPerson(page, 'tokens')
   await enter(page, harvest)
