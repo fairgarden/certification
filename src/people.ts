@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import type { App, Service } from './deployment.ts'
 import { deployment } from './running.ts'
 
@@ -51,6 +51,14 @@ export const emailTo = async (request: APIRequestContext, to: string, kind: 'cod
     code: /\d{6}/.exec(found!.spec.subject)?.[0] ?? '',
     link: /https?:\/\/\S+/.exec(found!.spec.text)![0],
   }
+}
+
+/** What opens from the person in an app's bar. */
+export const openAccount = async (page: Page): Promise<Locator> => {
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
+  const account = page.getByRole('dialog', { name: 'Account' })
+  await expect(account).toBeVisible()
+  return account
 }
 
 export const giveEmail = async (page: Page, email: string): Promise<void> => {

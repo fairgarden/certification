@@ -44,7 +44,7 @@ const site: Site = {
   url: id.url,
   // Not all are linked to: each is where somebody is sent.
   pages: ['/', '/policy', '/login', '/sign-out', '/signed-out', '/verify-email', '/error'],
-  memberPages: ['/account', '/account/passkeys', '/account/appearance', '/account/sharing', '/account/decisions'],
+  memberPages: ['/account', '/account/passkeys', '/account/sharing', '/account/decisions'],
   signIn: '/auth/signin',
   callback: '/auth/callback',
   signOut: { method: 'GET', path: '/oidc/session/end' },
