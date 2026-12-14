@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { arriveAt, enter, isAt, newPerson } from '../../people.ts'
+import { arriveAt, enter, isAt, newPerson, openAccount } from '../../people.ts'
 import { deployment } from '../../running.ts'
 
 /** One account behind every service: found from each of them, and changed for all. */
@@ -12,8 +12,7 @@ test('the services someone uses are listed in their account, and a click away', 
   await enter(page, harvest)
 
   await page.goto(members.url)
-  await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Your services' }).click()
+  await (await openAccount(page)).getByRole('link', { name: 'Your services' }).click()
   await expect(page.getByRole('heading', { name: 'Your services' })).toBeVisible()
   expect(isAt(page.url(), id)).toBe(true)
 
@@ -36,7 +35,7 @@ test('a name changed in the account is the one members goes by', async ({ page }
   await page.getByRole('link', { name: 'Manage Your Account' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Robin After')
   await page.getByRole('button', { name: 'Save Details' }).click()
-  await expect(page.getByText('Saved.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Saved.')).toBeVisible()
 
   // Heard of when they next sign in, which asks them nothing.
   await enter(page, members)
@@ -46,8 +45,7 @@ test('a name changed in the account is the one members goes by', async ({ page }
 test('signing out of members offers to sign out of everything, and does', async ({ page, context }) => {
   await newPerson(page, 'leaves')
   await enter(page, members)
-  await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Sign Out' }).click()
+  await (await openAccount(page)).getByRole('button', { name: 'Sign Out' }).click()
 
   await expect(page.getByRole('heading', { name: 'Sign out?' })).toBeVisible()
   await expect(page.getByText('Members asked to sign you out.', { exact: false })).toBeVisible()
@@ -63,8 +61,9 @@ test('signing out of members offers to sign out of everything, and does', async 
 
 test('a language and theme picked in one app are the other’s too', async ({ page, context }) => {
   await context.addCookies([{ name: 'locale', value: 'en', domain: `.${domain}`, path: '/' }])
-  await page.goto(`${id.url}/account/appearance`)
-  await page.getByRole('radio', { name: 'Dark' }).click()
+  // Anyone may read the policy, so nobody has to be signed in.
+  await page.goto(`${id.url}/policy`)
+  await (await openAccount(page)).getByRole('button', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
   await page.goto(members.url)
@@ -73,7 +72,7 @@ test('a language and theme picked in one app are the other’s too', async ({ pa
   await page.getByRole('option', { name: 'Français' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
 
-  await page.goto(`${id.url}/account/appearance`)
+  await page.goto(`${id.url}/policy`)
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
 })
 

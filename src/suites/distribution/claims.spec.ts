@@ -22,7 +22,7 @@ const rename = async (page: Page, nickname: string) => {
   await page.goto(`${members.url}/profile`)
   await page.getByLabel('Nickname').fill(nickname)
   await page.getByRole('button', { name: 'Save Profile' }).click()
-  await expect(page.getByText('Saved.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Saved.')).toBeVisible()
 }
 
 test('what members keeps reaches another service, once its owner has seen it and said so', async ({ page }) => {
@@ -78,6 +78,7 @@ test('access taken back at the id service is gone at once', async ({ page }) => 
   await page.goto(`${id.url}/account/sharing`)
   const listed = page.getByRole('main').getByRole('listitem').filter({ hasText: harvest.name })
   await listed.getByRole('button', { name: 'Remove Access' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove Access' }).click()
   await expect(listed).toHaveCount(0)
 
   expect((await givenToHarvest(page)).userinfo.status).toBe(401)
