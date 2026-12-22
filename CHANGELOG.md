@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
 ## 0.1.0-alpha.2
 
 - `fg-certify distribution` looks for members' rules on members' own policy page, and no longer on the id service's. Needs the `@fairgarden/id` and `@fairgarden/members` that show only their own ([#6](https://github.com/fairgarden/certification/pull/6))
