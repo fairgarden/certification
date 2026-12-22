@@ -2,6 +2,8 @@
 
 ## 0.1.0-alpha.2
 
+- `fg-certify distribution` looks for members' rules on members' own policy page, and no longer on the id service's. Needs the `@fairgarden/id` and `@fairgarden/members` that show only their own ([#6](https://github.com/fairgarden/certification/pull/6))
+
 ## 0.1.0-alpha.1
 
 - `fg-certify distribution` goes by the account menu that has the language and theme in it, where id and members had a page for them, and answers id when it asks before taking a service's access away. Needs the `@fairgarden/id` and `@fairgarden/members` that do ([#4](https://github.com/fairgarden/certification/pull/4))
