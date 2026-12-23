@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
 ## 0.1.0-alpha.3
 
 - `fg-certify distribution` checks that neither id nor members shows the other's rules by the headings on their pages, whatever an organization's documents say. Needs the `@fairgarden/id` and `@fairgarden/members` that decide by them ([#8](https://github.com/fairgarden/certification/pull/8))
