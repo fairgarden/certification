@@ -1,6 +1,6 @@
 {
   "name": "@fairgarden/certification",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "description": "Browser tests across a distribution's modules, as a monolith or each on its own, and the checks an app passes to be certified for FairGarden",
   "license": "MIT",
   "repository": {
