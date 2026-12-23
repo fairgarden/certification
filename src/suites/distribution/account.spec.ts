@@ -93,17 +93,18 @@ test('each service shows the rules it goes by, and none of the other’s', async
   const { spec } = await (await page.request.get(`${id.url}/api/v1alpha1/policies/current`)).json()
   test.skip(spec.engine !== 'bundle', 'each service is running its built-in rules')
 
+  const rules = page.getByRole('main').getByRole('heading', { level: 2 })
+  await page.goto(`${id.url}/policy`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy policy' })).toBeVisible()
+  await expect(rules.first()).toBeVisible()
+  const theirs = await rules.allTextContents()
+
   await newPerson(page, 'policy')
   await enter(page, members)
   await page.getByRole('link', { name: 'Read the terms of membership' }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Terms of membership' })).toBeVisible()
   expect(isAt(page.url(), members)).toBe(true)
-  // What members' own rules are called, in the policy they share.
-  const theirs = page.getByText('What services learn about your membership', { exact: true })
-  await expect(theirs).toBeVisible()
-
-  await page.goto(`${id.url}/policy`)
-  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible()
-  await expect(theirs).toHaveCount(0)
+  expect((await rules.allTextContents()).filter((title) => theirs.includes(title))).toEqual([])
 })
 
 test('no app is sent another’s session', async ({ page, context }) => {
