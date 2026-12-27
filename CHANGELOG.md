@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.5
+
 ## 0.1.0-alpha.4
 
 - **Breaking:** `fg-certify distribution` signs people up with a legal name and, where they have one, a preferred name, and checks that a service is told the preferred one, and the legal one only where somebody chose to share it. It looks for no nickname in the `membership` claim. Needs `@fairgarden/id` and `@fairgarden/members` 0.1.0-alpha.6 ([#10](https://github.com/fairgarden/certification/pull/10))
