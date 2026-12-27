@@ -5,11 +5,13 @@ import {
   consentFor,
   enter,
   givenToHarvest,
+  join,
   newEmail,
   newPerson,
   readsEnglish,
   signInByEmail,
   signUp,
+  soonShows,
   verifyEmail,
 } from '../../people.ts'
 import { deployment } from '../../running.ts'
@@ -66,8 +68,11 @@ test('someone new goes from members to an account and back, in the language they
   await page.getByRole('textbox').fill(newEmail('nueva'))
   await page.locator('button[type=submit]').click()
   await expect(page.getByRole('textbox')).toHaveCount(0)
-  await page.getByRole('main').getByRole('button').nth(1).click()
-  await page.getByRole('textbox').fill('Ada Jardinera')
+  // No passkey for now, which is the last of what they can do.
+  await page.getByRole('main').getByRole('button').last().click()
+  // Their legal name, then the one they go by.
+  await page.getByRole('textbox').first().fill('Ada Jardinera')
+  await page.getByRole('textbox').nth(1).fill('Ada J.')
   await page.getByRole('radio').nth(1).click()
   await page.locator('button[type=submit]').click()
   await expect(page.getByRole('checkbox').first()).toBeVisible()
@@ -77,7 +82,8 @@ test('someone new goes from members to an account and back, in the language they
   await arriveAt(page, members)
   await expect(page).toHaveURL(`${members.url}/es`)
   await expect(page.locator('html')).toHaveAttribute('lang', 'es')
-  await expect(page.getByText('Ada Jardinera', { exact: false })).toBeVisible()
+  await expect(page.getByText('Ada J.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Jardinera', { exact: false })).toHaveCount(0)
 })
 
 test('someone signs in once, and other services only ask what to share', async ({ page }) => {
@@ -103,19 +109,14 @@ test('an address verified at the id service is what lets someone join members', 
   await expect(page.getByRole('button', { name: 'Join' })).toHaveCount(0)
 
   await verifyEmail(page, email)
-  await page.goto(members.url)
-  await page.getByRole('link', { name: 'Check Again' }).click()
-  await arriveAt(page, members)
-  await page.getByRole('button', { name: 'Join' }).click()
-  await expect(page.getByRole('heading', { name: 'Membership' })).toBeVisible()
-  await expect(page.getByText('Active')).toBeVisible()
+  await soonShows(page, members.url, page.getByRole('button', { name: 'Join' }))
+  await join(page)
 })
 
 test('someone sent to sign in comes back to the page they asked for', async ({ page, browser }) => {
   const { email } = await newPerson(page, 'deep')
   await enter(page, members)
-  await page.getByRole('button', { name: 'Join' }).click()
-  await expect(page.getByRole('heading', { name: 'Membership' })).toBeVisible()
+  await join(page)
 
   // On another device: signed in to nothing, and with a link to one page.
   const context = await browser.newContext()

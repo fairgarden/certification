@@ -2,6 +2,12 @@
 
 ## 0.1.0-alpha.4
 
+- **Breaking:** `fg-certify distribution` signs people up with a legal name and, where they have one, a preferred name, and checks that a service is told the preferred one, and the legal one only where somebody chose to share it. It looks for no nickname in the `membership` claim. Needs `@fairgarden/id` and `@fairgarden/members` 0.1.0-alpha.6 ([#10](https://github.com/fairgarden/certification/pull/10))
+- `fg-certify distribution` checks that members is told what changes at the id service: a new name and a verified address are there with no other sign-in, and signing out everywhere ends what somebody has open at members on each device ([#10](https://github.com/fairgarden/certification/pull/10))
+- It goes by members' new first page ([#10](https://github.com/fairgarden/certification/pull/10))
+- Every other app of a monolith that goes by our names for it (`FG_<NAME>_URL`, `…_DATA_DIR`) is told where it is, and has data of its own that goes with the run: procedure took itself to be at `localhost`, so it took nothing that members told it, and kept its data in the monolith's folder ([#10](https://github.com/fairgarden/certification/pull/10))
+- A mail server, a mailbox or a GitHub App in an `.env.local` is not used either, and an `FG_SETUP_KEY` there no longer keeps everybody in the tests from signing up ([#10](https://github.com/fairgarden/certification/pull/10))
+
 ## 0.1.0-alpha.3
 
 - `fg-certify distribution` checks that neither id nor members shows the other's rules by the headings on their pages, whatever an organization's documents say. Needs the `@fairgarden/id` and `@fairgarden/members` that decide by them ([#8](https://github.com/fairgarden/certification/pull/8))
