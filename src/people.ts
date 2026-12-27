@@ -71,19 +71,20 @@ export const skipPasskey = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Not Now' }).click()
 }
 
-/** A new account's name, and how to address them. */
-export const introduce = async (page: Page, name: string, gender = 'I prefer not to share'): Promise<void> => {
+/** A new account's legal name, the one they go by where that is another, and how to address them. */
+export const introduce = async (page: Page, name: string, { preferredName, gender = 'I prefer not to share' }: { preferredName?: string; gender?: string } = {}): Promise<void> => {
   await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible()
-  await page.getByLabel('Your Name').fill(name)
+  await page.getByLabel('Legal Name').fill(name)
+  if (preferredName) await page.getByLabel('Preferred Name').fill(preferredName)
   await page.getByRole('radio', { name: gender, exact: true }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
 }
 
 /** On the sign-in page of the id service, as someone it has never seen: as far as what they will share. */
-export const signUp = async (page: Page, { email, name }: { email: string; name: string }): Promise<void> => {
+export const signUp = async (page: Page, { email, name, preferredName }: { email: string; name: string; preferredName?: string }): Promise<void> => {
   await giveEmail(page, email)
   await skipPasskey(page)
-  await introduce(page, name)
+  await introduce(page, name, { preferredName })
 }
 
 /** On the sign-in page, as someone with an account and no passkey. */
@@ -103,6 +104,7 @@ export const verifyEmail = async (page: Page, email: string): Promise<void> => {
 
 export interface Person {
   email: string
+  /** Their legal name, which is what a service is told where they prefer no other. */
   name: string
 }
 
@@ -110,14 +112,16 @@ export interface Person {
 export const newPerson = async (
   page: Page,
   label: string,
-  { verified = true, name = 'Robin Gardener' }: { verified?: boolean; name?: string } = {}
+  { verified = true, name = 'Robin Gardener', preferredName }: { verified?: boolean; name?: string; preferredName?: string } = {}
 ): Promise<Person> => {
   const email = newEmail(label)
   await readsEnglish(page.context())
   await page.goto(`${id.url}/account`)
   await page.getByRole('link', { name: 'Sign In' }).click()
-  await signUp(page, { email, name })
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name)
+  await signUp(page, { email, name, preferredName })
+  // The page before has a field of that name as well.
+  await expect(page).toHaveURL(`${id.url}/account`)
+  await expect(page.getByLabel('Legal Name')).toHaveValue(name)
   if (verified) await verifyEmail(page, email)
   return { email, name }
 }
@@ -142,6 +146,26 @@ export const answerConsent = async (page: Page, share: Share): Promise<void> => 
     }
   }
   await page.getByRole('button', { name: 'Allow' }).click()
+}
+
+/** Join members, for whoever may at once: signed in there, on its first page. */
+export const join = async (page: Page): Promise<void> => {
+  await page.getByRole('button', { name: 'Join' }).click()
+  await expect(page.getByRole('link', { name: 'See Your Status' })).toBeVisible()
+  await expect(page.getByRole('main').getByText('Active', { exact: true })).toBeVisible()
+}
+
+/**
+ * Load a service's page until it has something it was only just told of by the
+ * id service: nobody signs in again for it. Id tells of it at once, and once
+ * more after 2 s. What is still left is sent with somebody's request 15 s
+ * later at most, so waiting for that long would pass where the first never is.
+ */
+export const soonShows = async (page: Page, url: string, shown: Locator): Promise<void> => {
+  await expect(async () => {
+    await page.goto(url)
+    await expect(shown).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 8_000 })
 }
 
 /** Wait until the browser is back at a service, and done signing in there. */

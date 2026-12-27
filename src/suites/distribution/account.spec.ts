@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { arriveAt, enter, isAt, newPerson, openAccount } from '../../people.ts'
+import { arriveAt, enter, isAt, join, newPerson, openAccount, readsEnglish, signInByEmail, soonShows } from '../../people.ts'
 import { deployment } from '../../running.ts'
 
 /** One account behind every service: found from each of them, and changed for all. */
@@ -26,20 +26,19 @@ test('the services someone uses are listed in their account, and a click away', 
   await expect(page.getByRole('heading', { name: 'Become a member' })).toBeVisible()
 })
 
-test('a name changed in the account is the one members goes by', async ({ page }) => {
+test('a name somebody prefers is the one members goes by, in place of their legal one', async ({ page }) => {
   await newPerson(page, 'renamed', { name: 'Robin Before' })
   await enter(page, members)
-  await page.getByRole('button', { name: 'Join' }).click()
-  await expect(page.getByText('Robin Before')).toBeVisible()
+  await join(page)
+  await expect(page.getByRole('heading', { name: 'Robin Before' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Manage Your Account' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Robin After')
+  await (await openAccount(page)).getByRole('link', { name: 'Your account' }).click()
+  await page.getByLabel('Preferred Name').fill('Robin A.')
   await page.getByRole('button', { name: 'Save Details' }).click()
   await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Saved.')).toBeVisible()
 
-  // Heard of when they next sign in, which asks them nothing.
-  await enter(page, members)
-  await expect(page.getByText('Robin After')).toBeVisible()
+  await soonShows(page, members.url, page.getByRole('heading', { name: 'Robin A.' }))
+  await expect(page.getByText('Robin Before')).toHaveCount(0)
 })
 
 test('signing out of members offers to sign out of everything, and does', async ({ page, context }) => {
@@ -74,6 +73,26 @@ test('a language and theme picked in one app are the other’s too', async ({ pa
 
   await page.goto(`${id.url}/policy`)
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
+})
+
+test('signing out everywhere ends what they have open at members, on each of their devices', async ({ page, browser }) => {
+  const { email } = await newPerson(page, 'everywhere')
+  await enter(page, members)
+  await join(page)
+  const context = await browser.newContext()
+  await readsEnglish(context)
+  const device = await context.newPage()
+  await device.goto(members.url)
+  await device.getByRole('link', { name: 'Sign In' }).click()
+  await signInByEmail(device, email)
+  await expect(device.getByRole('link', { name: 'See Your Status' })).toBeVisible()
+
+  await device.goto(`${id.url}/account/passkeys`)
+  await device.getByRole('main').getByRole('button', { name: 'Sign Out Everywhere' }).click()
+  await device.getByRole('alertdialog').getByRole('button', { name: 'Sign Out Everywhere' }).click()
+  await expect(device).toHaveURL(/\/signed-out\/everywhere$/)
+  for (const one of [page, device]) await soonShows(one, members.url, one.getByRole('link', { name: 'Sign In' }))
+  await context.close()
 })
 
 test('every app goes by the one name, with the logo the id service keeps', async ({ page, context }) => {

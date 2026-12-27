@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { arriveAt, asking, consentFor, enter, givenToHarvest, newPerson, scope } from '../../people.ts'
+import { arriveAt, asking, consentFor, enter, givenToHarvest, join, newPerson, scope } from '../../people.ts'
 import { deployment } from '../../running.ts'
 
 /**
@@ -11,35 +11,26 @@ import { deployment } from '../../running.ts'
 const { id, members, harvest } = deployment
 const asked = asking('openid membership')
 
-const join = async (page: Page, nickname?: string) => {
+const becomeMember = async (page: Page) => {
   await enter(page, members)
-  await page.getByRole('button', { name: 'Join' }).click()
-  await expect(page.getByRole('heading', { name: 'Membership' })).toBeVisible()
-  if (nickname) await rename(page, nickname)
-}
-
-const rename = async (page: Page, nickname: string) => {
-  await page.goto(`${members.url}/profile`)
-  await page.getByLabel('Nickname').fill(nickname)
-  await page.getByRole('button', { name: 'Save Profile' }).click()
-  await expect(page.getByRole('region', { name: 'Notifications' }).getByText('Saved.')).toBeVisible()
+  await join(page)
 }
 
 test('what members keeps reaches another service, once its owner has seen it and said so', async ({ page }) => {
   await newPerson(page, 'shares')
-  await join(page, 'Sprout')
+  await becomeMember(page)
 
   await page.goto(`${harvest.url}${harvest.signIn}${asked}`)
   await expect(consentFor(page, harvest)).toBeVisible()
   await expect(page.getByText('From Members')).toBeVisible()
-  await expect(page.getByText('Sprout', { exact: false })).toBeVisible()
   // Never agreed to for them.
   await expect(scope(page, 'Membership')).not.toBeChecked()
   await scope(page, 'Membership').check()
   await page.getByRole('button', { name: 'Allow' }).click()
   await arriveAt(page, harvest)
 
-  const membership = { status: 'active', since: expect.any(String), roles: [], nickname: 'Sprout' }
+  // A name is the id service's to give, with their profile.
+  const membership = { status: 'active', since: expect.any(String), roles: [] }
   const given = await givenToHarvest(page)
   expect(given.claims.membership).toEqual(membership)
   expect(given.userinfo).toMatchObject({ status: 200, claims: { membership } })
@@ -47,7 +38,7 @@ test('what members keeps reaches another service, once its owner has seen it and
 
 test('what someone did not choose to share is not shared, with the claim or without it', async ({ page }) => {
   await newPerson(page, 'declines')
-  await join(page)
+  await becomeMember(page)
   await enter(page, harvest, { query: asked })
   const given = await givenToHarvest(page)
   expect(given.claims).not.toHaveProperty('membership')
@@ -62,12 +53,36 @@ test('a service with the right to ask learns nothing of someone who is not a mem
 
 test('a service sees what members says now, not what it said when they signed in', async ({ page }) => {
   await newPerson(page, 'changes')
-  await join(page, 'Bramble')
   await enter(page, harvest, { query: asked, share: 'everything' })
-  expect((await givenToHarvest(page)).claims).toMatchObject({ membership: { nickname: 'Bramble' } })
+  expect((await givenToHarvest(page)).userinfo.claims).not.toHaveProperty('membership')
 
-  await rename(page, 'Thistle')
-  expect((await givenToHarvest(page)).userinfo.claims).toMatchObject({ membership: { nickname: 'Thistle' } })
+  await becomeMember(page)
+  expect((await givenToHarvest(page)).userinfo.claims).toMatchObject({ membership: { status: 'active' } })
+})
+
+test('a service is told the name somebody prefers, and their legal one only where they choose to share it', async ({ page }) => {
+  await newPerson(page, 'prefers', { name: 'Robin Fullname', preferredName: 'Robin F.' })
+  await enter(page, harvest)
+  const usual = await givenToHarvest(page)
+  expect(usual.claims).toMatchObject({ name: 'Robin F.' })
+  expect(JSON.stringify(usual)).not.toContain('Fullname')
+
+  await page.goto(`${harvest.url}${harvest.signIn}${asking('openid profile legal_name')}`)
+  await expect(consentFor(page, harvest)).toBeVisible()
+  // Never agreed to for them.
+  await expect(scope(page, 'Legal name')).not.toBeChecked()
+  await scope(page, 'Legal name').check()
+  await page.getByRole('button', { name: 'Allow' }).click()
+  await arriveAt(page, harvest)
+  expect((await givenToHarvest(page)).claims).toMatchObject({ name: 'Robin F.', legal_name: 'Robin Fullname', legal_name_verified: false })
+})
+
+test('a service that asks for a legal name is not told it unless its owner says so', async ({ page }) => {
+  await newPerson(page, 'withholds', { name: 'Robin Fullname', preferredName: 'Robin F.' })
+  await enter(page, harvest, { query: asking('openid profile legal_name') })
+  const given = await givenToHarvest(page)
+  expect(given.claims).toMatchObject({ name: 'Robin F.' })
+  expect(JSON.stringify(given)).not.toContain('Fullname')
 })
 
 test('access taken back at the id service is gone at once', async ({ page }) => {

@@ -85,6 +85,19 @@ test('monolith: one server, told only what it cannot work out', () => {
   assert.deepEqual(Object.keys(env).filter((name) => name.startsWith('FG_ID_SERVICE_MEMBERS')), [])
 })
 
+test('every other app of a monolith is told where it is, and has data of its own', () => {
+  const { env } = compose('monolith').servers[0]
+  assert.equal(env.FG_EVENTS_URL, 'http://garden.localhost:3200')
+  assert.equal(env.FG_EVENTS_DATA_DIR, path.join('/data', 'events'))
+  assert.ok(env.FG_EVENTS_SECRET)
+  assert.equal(env.FG_EVENTS_DATABASE_URL, '')
+  const ports = Object.entries(env).filter(([name]) => name.endsWith('_PORT')).map(([, port]) => port)
+  assert.equal(new Set(ports).size, ports.length)
+  // One being certified says so itself, or is seen not to.
+  assert.equal(compose('monolith', candidate({ module: '@acme/events' })).servers[0].env.FG_EVENTS_URL, undefined)
+  assert.equal(compose('modular').servers[0].env.FG_EVENTS_URL, undefined)
+})
+
 test('an app with a server of its own is enrolled, and started, in either', () => {
   for (const mode of ['modular', 'monolith']) {
     const { app, servers, id, harvest } = compose(mode, candidate({ start: 'events --port {port}' }), 'basic')

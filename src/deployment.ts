@@ -31,7 +31,7 @@ export const DOMAIN = 'garden.localhost'
 export const ORGANIZATION = 'Orchard Street Garden'
 
 const PORTS = { monolith: 3200, id: 3210, members: 3220, harvest: 3230, candidate: 3240 }
-const EMBEDDED = { id: 54510, s3: 54511, members: 54520 }
+const EMBEDDED = { id: 54510, s3: 54511, members: 54520, others: 54530 }
 
 export interface Service {
   /** What people know it by, in English. */
@@ -121,7 +121,8 @@ export const readDistribution = async (from: string): Promise<Distribution> => {
 
 /**
  * What a developer's own shell and `.env.local` files may hold that no test
- * should reach: a real database, a real mail server, a real store. Set to
+ * should reach: a real database, a real mail server, a real store. Or that
+ * has the id service let nobody new in, as `FG_SETUP_KEY` does. Set to
  * nothing rather than left out, since a file fills in what is left out.
  */
 const NOTHING_REAL = Object.fromEntries(
@@ -142,6 +143,12 @@ const NOTHING_REAL = Object.fromEntries(
     'FG_ID_COOKIE_SECRETS',
     'FG_ID_PASSKEY_RP_ID',
     'FG_ID_PASSKEY_ORIGINS',
+    'FG_SETUP_KEY',
+    'FG_PROCEDURE_GITHUB_APP_ID',
+    'FG_DELIVERY_SMTP_URL',
+    'FG_DELIVERY_SES_REGION',
+    'FG_DELIVERY_SES_INBOUND_BUCKET',
+    'FG_DELIVERY_INBOUND',
     'VERCEL',
     'VERCEL_ENV',
     'VERCEL_URL',
@@ -164,6 +171,33 @@ export const cleanEnvironment = (source: NodeJS.ProcessEnv = process.env): Recor
 
 const variable = (clientId: string, name: string) =>
   `FG_ID_SERVICE_${clientId.toUpperCase().replace(/-/g, '_')}_${name}`
+
+/**
+ * What every other app the monolith mounts is told, by the names our apps have
+ * for it, since those run there as well: where it is, and a secret, data and
+ * ports of its own, so that none of what it writes outlasts the run or is a
+ * developer's. An app with other names for them just ignores these. The one
+ * being certified has to say by itself what it needs, as it does on its own.
+ */
+const othersIn = (mounts: Record<string, string>, base: string, data: string, certified?: string): Record<string, string> =>
+  Object.fromEntries(
+    Object.keys(mounts)
+      .filter((name) => name !== ID && name !== MEMBERS && name !== certified)
+      .sort()
+      .flatMap((name, index) => {
+        const own = name.slice(name.lastIndexOf('/') + 1)
+        const port = EMBEDDED.others + index * 10
+        return Object.entries({
+          URL: base,
+          SECRET: `certification-${own}-secret-of-no-value`,
+          DATABASE_URL: '',
+          S3_BUCKET: '',
+          DATA_DIR: path.join(data, own),
+          EMBEDDED_DATABASE_PORT: String(port),
+          EMBEDDED_S3_PORT: String(port + 1),
+        }).map(([what, value]) => [`FG_${own.toUpperCase().replace(/-/g, '_')}_${what}`, value])
+      })
+  )
 
 /** The variables that say where a service is, and who it is, to the id service: `FG_ID_SERVICE_<NAME>_*`. */
 const enrolment = (service: Service, claims: string | undefined): Record<string, string> => {
@@ -356,7 +390,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
           name: 'monolith',
           command: nextStart(monolith, PORTS.monolith),
           cwd: monolith,
-          env: { ...(module ? candidateEnv : {}), ...shared, ...idEnv, ...membersEnv },
+          env: { ...othersIn(mounts, base, data, module?.name), ...(module ? candidateEnv : {}), ...shared, ...idEnv, ...membersEnv },
           ready: `${id.url}/.well-known/openid-configuration`,
         },
       ]
