@@ -371,6 +371,8 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   const idEnv = {
     FG_ID_URL: monolith ? base : id.url,
     FG_ID_NAME: ORGANIZATION,
+    // Codes to sign in with are read from its own mailbox. Beside the delivery service it would hand them to that.
+    FG_ID_MOCK_EMAIL: 'true',
     FG_ID_SECRET: 'certification-id-secret-of-no-value',
     FG_ID_DATA_DIR: path.join(data, 'id'),
     FG_ID_EMBEDDED_DATABASE_PORT: String(EMBEDDED.id),
