@@ -31,8 +31,9 @@ system does not, `fg-certify` stops and says what to add to `/etc/hosts`.
 ## Nothing real is touched
 
 - **Databases** are new and empty, in a temporary folder that is removed after.
-- **Email** stays in the id service's mock mailbox, where the tests read it, also where
-  a monolith mounts the delivery service.
+- **Email** stays in a mock mailbox, where the tests read it. That is the id
+  service's own, or where a monolith mounts the delivery service, that one's: codes
+  to sign in with go through it, as they do once it is deployed.
 - **What your shell and `.env.local` files say** about databases, mail servers
   and file stores is not used.
 

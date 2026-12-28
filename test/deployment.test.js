@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
@@ -83,6 +83,31 @@ test('monolith: one server, told only what it cannot work out', () => {
   // As `pnpm dist env setup` leaves a monolith: it enrols what it mounts by itself.
   assert.equal(env.FG_MEMBERS_ID_URL, undefined)
   assert.deepEqual(Object.keys(env).filter((name) => name.startsWith('FG_ID_SERVICE_MEMBERS')), [])
+})
+
+test('email goes through the delivery service where a monolith mounts it, and is read there', () => {
+  const alone = compose('monolith')
+  assert.equal(alone.mailbox, undefined)
+  assert.equal(alone.servers[0].env.FG_ID_MOCK_EMAIL, 'true')
+
+  const built = path.join(root, 'apps/monolith/.next/required-server-files.json')
+  const before = readFileSync(built, 'utf8')
+  writeFileSync(built, JSON.stringify({ config: { env: { MONOLITH_MOUNTS: JSON.stringify({ ...mounts, '@fairgarden/delivery': '/delivery' }) } } }))
+  try {
+    const { mailbox, servers } = compose('monolith')
+    const { env } = servers[0]
+    assert.equal(mailbox, 'http://garden.localhost:3200/delivery/dev/mailbox')
+    // The id service would keep its codes to itself.
+    assert.equal(env.FG_ID_MOCK_EMAIL, undefined)
+    assert.equal(env.FG_DELIVERY_MOCK_EMAIL, 'true')
+    assert.equal(env.FG_DELIVERY_EMAIL_ADDRESS, '{app}@garden.localhost')
+    assert.equal(env.RESEND_API_KEY, '')
+    // Each by itself, there is none beside the id service.
+    assert.equal(compose('modular').mailbox, undefined)
+    assert.equal(compose('modular').servers[0].env.FG_ID_MOCK_EMAIL, 'true')
+  } finally {
+    writeFileSync(built, before)
+  }
 })
 
 test('every other app of a monolith is told where it is, and has data of its own', () => {

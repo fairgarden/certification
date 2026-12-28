@@ -11,9 +11,35 @@ import { deployment } from './running.ts'
 
 const { id, domain } = deployment
 
-/** A message in the id service's mock mailbox, as its API has it. */
 interface Message {
-  spec: { to: string; subject: string; text: string }
+  to: string
+  subject: string
+  text: string
+}
+
+const LETTERS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'" }
+/** What a piece of a page says. */
+const wordsOf = (html = ''): string => html.replace(/<[^>]*>/g, '').replace(/&(#x27|\w+);/g, (whole, name: string) => LETTERS[name] ?? whole)
+
+/**
+ * The last emails sent, the newest first. The id service's mock mailbox has an
+ * API. The delivery service's is a page and nothing else, so that is read as it
+ * is written: a section for each, with its subject, whom it is from and to, and
+ * its plain text.
+ */
+const mailbox = async (request: APIRequestContext): Promise<Message[]> => {
+  if (!deployment.mailbox) {
+    const { items } = (await (await request.get(`${id.url}/api/v1alpha1/mockmessages`)).json()) as { items: { spec: Message }[] }
+    return items.map(({ spec }) => spec)
+  }
+  const page = await (await request.get(deployment.mailbox)).text()
+  return page
+    .split('<section')
+    .slice(1)
+    .map((section) => {
+      const [, subject, line, text] = /<h2[^>]*>(.*?)<\/h2><p[^>]*>(.*?)<\/p>.*?<pre[^>]*>(.*?)<\/pre>/s.exec(section) ?? []
+      return { to: wordsOf(line).split(' ').at(-1) ?? '', subject: wordsOf(subject), text: wordsOf(text) }
+    })
 }
 
 let count = 0
@@ -40,16 +66,15 @@ export const emailTo = async (request: APIRequestContext, to: string, kind: 'cod
   await expect
     .poll(
       async () => {
-        const { items } = (await (await request.get(`${id.url}/api/v1alpha1/mockmessages`)).json()) as { items: Message[] }
-        found = items.find(({ spec }) => spec.to === to && subject.test(spec.subject))
+        found = (await mailbox(request)).find((message) => message.to === to && subject.test(message.subject))
         return found !== undefined
       },
       { message: `an email to ${to}` }
     )
     .toBe(true)
   return {
-    code: /\d{6}/.exec(found!.spec.subject)?.[0] ?? '',
-    link: /https?:\/\/\S+/.exec(found!.spec.text)![0],
+    code: /\d{6}/.exec(found!.subject)?.[0] ?? '',
+    link: /https?:\/\/\S+/.exec(found!.text)![0],
   }
 }
 
