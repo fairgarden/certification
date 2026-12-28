@@ -6,7 +6,8 @@ import { fill, fillAll, type Candidate, type Placeholder } from './candidate.ts'
 /**
  * A deployment of the distribution to run the tests against: production
  * builds, each service on a domain as it would have, with fresh databases and
- * email kept in the id service's mock mailbox.
+ * email kept in a mock mailbox: the id service's own, or where a monolith mounts
+ * the delivery service, that one's, which it all goes through as it would live.
  *
  * - `modular`: each app by itself. The id service at id.garden.localhost,
  *   members at members.garden.localhost, and so different origins on one site.
@@ -70,6 +71,8 @@ export interface Deployment {
   organization: string
   domain: string
   id: { url: string }
+  /** The delivery service's mock mailbox, a page, where email goes through that. Otherwise it is in the id service's own. */
+  mailbox?: string
   members: Service
   harvest: Service
   app?: App
@@ -90,6 +93,7 @@ export interface Distribution {
 
 const ID = '@fairgarden/id'
 const MEMBERS = '@fairgarden/members'
+const DELIVERY = '@fairgarden/delivery'
 
 /** The distribution around `from`: its apps, and the monolith, if it has one. */
 export const readDistribution = async (from: string): Promise<Distribution> => {
@@ -145,6 +149,8 @@ const NOTHING_REAL = Object.fromEntries(
     'FG_ID_PASSKEY_ORIGINS',
     'FG_SETUP_KEY',
     'FG_PROCEDURE_GITHUB_APP_ID',
+    'FG_DELIVERY_EMAIL_ADDRESS',
+    'FG_DELIVERY_PREVIEW_EMAIL',
     'FG_DELIVERY_SMTP_URL',
     'FG_DELIVERY_SES_REGION',
     'FG_DELIVERY_SES_INBOUND_BUCKET',
@@ -321,6 +327,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
 
   const id = { url: idUrl(mode, mounts) }
   const base = `http://${DOMAIN}:${PORTS.monolith}`
+  const delivery = monolith && mounts[DELIVERY] !== undefined ? `${base}${mounts[DELIVERY]}` : undefined
 
   const client = modules.get(MEMBERS)!.idClient
   const members: Service = {
@@ -371,6 +378,8 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
   const idEnv = {
     FG_ID_URL: monolith ? base : id.url,
     FG_ID_NAME: ORGANIZATION,
+    // Beside the delivery service it hands that its codes, as it does live, and each has to prove itself to the other.
+    ...(delivery ? { FG_DELIVERY_MOCK_EMAIL: 'true', FG_DELIVERY_EMAIL_ADDRESS: `{app}@${DOMAIN}` } : { FG_ID_MOCK_EMAIL: 'true' }),
     FG_ID_SECRET: 'certification-id-secret-of-no-value',
     FG_ID_DATA_DIR: path.join(data, 'id'),
     FG_ID_EMBEDDED_DATABASE_PORT: String(EMBEDDED.id),
@@ -450,7 +459,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
     })
   }
 
-  return { mode, organization: ORGANIZATION, domain: DOMAIN, id, members, harvest, ...(app ? { app } : {}), servers }
+  return { mode, organization: ORGANIZATION, domain: DOMAIN, id, ...(delivery ? { mailbox: `${delivery}/dev/mailbox` } : {}), members, harvest, ...(app ? { app } : {}), servers }
 }
 
 /** Every host in it, which this machine has to find itself at. */

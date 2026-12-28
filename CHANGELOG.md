@@ -2,6 +2,8 @@
 
 ## 0.1.0-alpha.5
 
+- Where a monolith mounts the delivery service, codes to sign in with go through it, as they do once it is deployed, and are read from its mock mailbox. So whoever signs in there also checks that the two services take each other at their word ([#12](https://github.com/fairgarden/certification/pull/12))
+
 ## 0.1.0-alpha.4
 
 - **Breaking:** `fg-certify distribution` signs people up with a legal name and, where they have one, a preferred name, and checks that a service is told the preferred one, and the legal one only where somebody chose to share it. It looks for no nickname in the `membership` claim. Needs `@fairgarden/id` and `@fairgarden/members` 0.1.0-alpha.6 ([#10](https://github.com/fairgarden/certification/pull/10))
