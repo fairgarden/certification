@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.6
+
 ## 0.1.0-alpha.5
 
 - Where a monolith mounts the delivery service, codes to sign in with go through it, as they do once it is deployed, and are read from its mock mailbox. So whoever signs in there also checks that the two services take each other at their word ([#12](https://github.com/fairgarden/certification/pull/12))
