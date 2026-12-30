@@ -61,8 +61,8 @@ export interface Server {
   command: string
   cwd: string
   env: Record<string, string>
-  /** Answers once it is up. */
-  ready: string
+  /** Answers once it is up; or its port, for one that may send whoever asks on to sign in, and not be able to. */
+  ready: string | number
 }
 
 /** Everything the tests need to know, as JSON: they run in processes of their own. */
@@ -455,7 +455,7 @@ export const composeDeployment = (setUp: SetUp, { data, plan = 'full' }: { data:
         : nextStart(directory, PORTS.candidate),
       cwd: directory,
       env: { ...NOTHING_REAL, FG_TENANT: DOMAIN, PORT: String(PORTS.candidate), ...candidateEnv },
-      ready: `${app.url}${app.pages[0]}`,
+      ready: PORTS.candidate,
     })
   }
 

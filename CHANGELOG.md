@@ -2,6 +2,10 @@
 
 ## 0.1.0-alpha.6
 
+- An app may send everybody who isn't signed in straight to the id service, and signing out may end at the id service's own page: `fg-certify app` and `fg-certify distribution` take both ways ([#14](https://github.com/fairgarden/certification/pull/14))
+- `fg-certify app` is stricter. An app that never signs anybody in, or politely turns away somebody who shares no name, no longer passes where the page that says so works. The page for a sign-in that went wrong is looked at as every other, and must leave people there until they go on themselves ([#14](https://github.com/fairgarden/certification/pull/14))
+- `fg-certify app` also looks for scripts run from an address as somebody signed out. An app that refuses an answer and then asks again from the start no longer fails, one that answers 404 while it starts is waited for, and a `prepare` file needs no `package.json` beside it ([#14](https://github.com/fairgarden/certification/pull/14))
+
 ## 0.1.0-alpha.5
 
 - Where a monolith mounts the delivery service, codes to sign in with go through it, as they do once it is deployed, and are read from its mock mailbox. So whoever signs in there also checks that the two services take each other at their word ([#12](https://github.com/fairgarden/certification/pull/12))

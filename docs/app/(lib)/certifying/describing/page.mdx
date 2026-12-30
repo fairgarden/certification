@@ -67,6 +67,12 @@ A variable that is read while building needs turbo to pass it on as well: list i
 in the `env` of the package's build in `turbo.json`. In a monolith `{url}` is not
 known by then, since the mount is the monolith's to choose.
 
+## Pages anyone may open
+
+`pages` are where the checks start, and they follow the links from there. An app
+that sends everybody [straight to the id service](/certifying/integration#straight-to-the-id-service)
+names its first page all the same: it is looked at as someone signed in.
+
 ## A page only members see
 
 `memberPages` needs at least one. No two apps show in the same way that someone

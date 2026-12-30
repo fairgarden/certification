@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { fitProblems, PHONE } from '../../checks.ts'
-import { eachPageEitherWay, expectNone, smallTargets } from '../../pages.ts'
+import { eachPageEitherWay, expectNone, openTurnedAway, smallTargets } from '../../pages.ts'
 import { answerConsent, arriveAt, consentFor, newPerson, settleIn } from '../../people.ts'
 import { tagOf } from '../../requirements.ts'
 import { certified } from '../../running.ts'
@@ -36,17 +36,21 @@ test.describe('mobile', { tag: tagOf('mobile') }, () => {
     await newPerson(page, 'web-view')
     const windows: string[] = []
     context.on('page', (opened) => windows.push(opened.url()))
-    await page.goto(app.url)
 
     // Any way in it offers goes there in the same window, as one in a web view has to.
-    const ways = await page.locator('a[target]:not([target=_self]), form[target]:not([target=_self])').evaluateAll((elements) =>
-      elements.map((element) => {
-        const { href, action } = element as unknown as Record<string, unknown>
-        return String(href ?? action)
-      })
-    )
+    const ways = () =>
+      page.locator('a[target]:not([target=_self]), form[target]:not([target=_self])').evaluateAll((elements) =>
+        elements.map((element) => {
+          const { href, action } = element as unknown as Record<string, unknown>
+          return String(href ?? action)
+        })
+      )
+    await page.goto(app.url)
+    const offered = await ways()
+    // And where they turned back: one that sends everybody straight on has no other.
+    if (await openTurnedAway(page, app)) offered.push(...(await ways()))
     expectNone(
-      ways.filter((way) => way.startsWith(`${app.url}${app.signIn}`)),
+      offered.filter((way) => way.startsWith(`${app.url}${app.signIn}`)),
       'It opens another window to sign in, at'
     )
 

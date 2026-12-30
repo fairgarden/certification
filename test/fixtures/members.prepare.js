@@ -2,5 +2,5 @@
 export default async ({ page, url }) => {
   await page.goto(url)
   await page.getByRole('button', { name: 'Join' }).click()
-  await page.getByRole('heading', { name: 'Membership' }).waitFor()
+  await page.getByRole('link', { name: 'See Your Status' }).waitFor()
 }

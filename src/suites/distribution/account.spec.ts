@@ -1,10 +1,24 @@
 import { expect, test } from '@playwright/test'
-import { arriveAt, enter, isAt, join, newPerson, openAccount, readsEnglish, signInByEmail, soonShows } from '../../people.ts'
+import {
+  arriveAt,
+  arriveSignedOut,
+  asksAgain,
+  asksWhoItIs,
+  enter,
+  goToSignIn,
+  isAt,
+  join,
+  newPerson,
+  openAccount,
+  readsEnglish,
+  signInByEmail,
+  soonShows,
+} from '../../people.ts'
 import { deployment } from '../../running.ts'
 
 /** One account behind every service: found from each of them, and changed for all. */
 
-const { id, members, harvest, organization, domain } = deployment
+const { id, members, harvest, organization } = deployment
 
 test('the services someone uses are listed in their account, and a click away', async ({ page }) => {
   await newPerson(page, 'lists')
@@ -49,8 +63,9 @@ test('signing out of members offers to sign out of everything, and does', async 
   await expect(page.getByRole('heading', { name: 'Sign out?' })).toBeVisible()
   await expect(page.getByText('Members asked to sign you out.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Sign Out' }).click()
-  await arriveAt(page, members)
-  await expect(page.getByRole('link', { name: 'Sign In' })).toBeVisible()
+  await arriveSignedOut(page, members)
+  await page.goto(members.url)
+  await expect(asksWhoItIs(page, members)).toBeVisible()
 
   // Nobody is signed in at the id service either, for any service.
   await page.goto(`${harvest.url}${harvest.signIn}`)
@@ -58,16 +73,18 @@ test('signing out of members offers to sign out of everything, and does', async 
   expect((await context.cookies()).some(({ name }) => name === 'gender')).toBe(false)
 })
 
-test('a language and theme picked in one app are the other’s too', async ({ page, context }) => {
-  await context.addCookies([{ name: 'locale', value: 'en', domain: `.${domain}`, path: '/' }])
-  // Anyone may read the policy, so nobody has to be signed in.
+test('a language and theme picked in one app are the other’s too', async ({ page }) => {
+  // Signed in to both: members may have no page for anybody else.
+  await newPerson(page, 'picks')
+  await enter(page, members)
   await page.goto(`${id.url}/policy`)
   await (await openAccount(page)).getByRole('button', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
   await page.goto(members.url)
+  expect(isAt(page.url(), members)).toBe(true)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.getByRole('combobox', { name: 'Language' }).click()
+  await (await openAccount(page)).getByRole('combobox', { name: 'Language' }).click()
   await page.getByRole('option', { name: 'Français' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
 
@@ -82,8 +99,7 @@ test('signing out everywhere ends what they have open at members, on each of the
   const context = await browser.newContext()
   await readsEnglish(context)
   const device = await context.newPage()
-  await device.goto(members.url)
-  await device.getByRole('link', { name: 'Sign In' }).click()
+  await goToSignIn(device, members.url)
   await signInByEmail(device, email)
   await expect(device.getByRole('link', { name: 'See Your Status' })).toBeVisible()
 
@@ -91,12 +107,15 @@ test('signing out everywhere ends what they have open at members, on each of the
   await device.getByRole('main').getByRole('button', { name: 'Sign Out Everywhere' }).click()
   await device.getByRole('alertdialog').getByRole('button', { name: 'Sign Out Everywhere' }).click()
   await expect(device).toHaveURL(/\/signed-out\/everywhere$/)
-  for (const one of [page, device]) await soonShows(one, members.url, one.getByRole('link', { name: 'Sign In' }))
+  // Told on members' own page that it ended somewhere else, or asked who they are.
+  for (const one of [page, device]) await soonShows(one, members.url, asksWhoItIs(one, members).or(asksAgain(one)).first())
   await context.close()
 })
 
-test('every app goes by the one name, with the logo the id service keeps', async ({ page, context }) => {
-  await context.addCookies([{ name: 'locale', value: 'en', domain: `.${domain}`, path: '/' }])
+test('every app goes by the one name, with the logo the id service keeps', async ({ page }) => {
+  // Signed in to both: some services show nobody else a page.
+  await newPerson(page, 'named')
+  await enter(page, members)
   for (const [service, name] of [
     [id, `${organization} Account`],
     [members, `${organization} ${members.name}`],

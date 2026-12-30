@@ -44,11 +44,19 @@ const certify = (file, { mode = 'modular', rest = [] } = {}) => {
   return { code: run.status, report, checks, output: run.stdout }
 }
 
-const flawed = (name, ...flaws) => {
+/** The reference service, with something of its own in its environment. */
+const having = (name, env) => {
   const file = path.join(scratch, `${name}.json`)
   const service = path.join(ROOT, 'dist', 'reference', 'service.js')
-  writeFileSync(file, JSON.stringify({ ...tools, start: `node ${service}`, env: { ...tools.env, FLAWS: flaws.join() } }))
+  writeFileSync(file, JSON.stringify({ ...tools, start: `node ${service}`, env: { ...tools.env, ...env } }))
   return file
+}
+
+/** What an app shows to someone who isn't signed in: pages with a way in, or nothing, as it sends them straight on. */
+const WAYS_IN = {
+  'has a page to sign in from': {},
+  // Asking again at once is what one of these may do with an answer it refuses.
+  'sends everybody straight to the id service': { STRAIGHT_ON: '1', BEGINS_AGAIN: '1' },
 }
 
 /** Which check finds each flaw, and what it says. */
@@ -82,43 +90,88 @@ const FINDS = {
   'shares-with-any-origin': ['lets no other site read what it says', /from https:\/\/elsewhere\.example/],
   'trusts-any-review': ['answers for its claims to the id service alone', /with no token, it answered 200/],
 }
+/**
+ * And what only an app can have that sends everybody straight on, or has a page
+ * that works to say what went wrong: found by a check that finds something else
+ * above, and so tried apart from it.
+ */
+const FINDS_TOO = {
+  'turns-away-nameless': ['lets in someone who shares nothing but their account ID', /it knows they are signed in/],
+  'goes-on-after-cancel': ['copes with someone who changes their mind at the id service', /it leaves someone who cancelled there/],
+  'comes-back-signed-out': ['signs people out, there and at the id service', /post_logout_redirect_uri/],
+  'password-after-cancel': ['asks for a password on no page', /3240\/(\?error=cancelled)?, signed out/],
+  'reflects-when-out': ['runs nothing that came in its address', /runs on/],
+  // Its only way in is on the page for who turned back, and with `fails-on-cancel` there is none.
+  'sign-in-popup': FINDS['sign-in-popup'],
+}
 /** These leave nobody signed in, so every other check would fail as well: each is tried alone. */
 const ALONE = {
   'private-keys': ['publishes only the public half of its keys', /the private part of [\w-]+, “d”/],
-  'loses-sign-in': ['signs people in through the id service', /\/shelf opens for them/],
+  // Sent on to sign in from every page, they go round and round.
+  'loses-sign-in': ['signs people in through the id service', /\/shelf opens for them|ERR_TOO_MANY_REDIRECTS/],
+  'never-signs-in': ['signs people in through the id service', /\/shelf opens for them/],
   'no-par': ['asks the id service ahead of the browser, as FAPI 2.0 has it', /a reference to a request pushed ahead/],
 }
 
-test('a service that does everything right passes, on both plans', () => {
-  const { code, report, checks, output } = certify(path.join(FIXTURES, 'tools.json'))
-  const failed = checks.filter(({ outcome }) => outcome !== 'passed')
-  assert.deepEqual(failed, [], output)
-  assert.equal(report.passed, true)
-  assert.equal(code, 0)
-  assert.deepEqual(new Set(checks.map(({ plan }) => plan)), new Set(['full', 'basic']))
-  // Passing is not being certified: somebody still has to look.
-  assert.ok(report.review.length > 0)
-})
+for (const [way, env] of Object.entries(WAYS_IN)) {
+  const name = env.STRAIGHT_ON ? 'straight' : 'usual'
 
-test('each check finds what it is for', () => {
-  const { code, checks } = certify(flawed('flawed', ...Object.keys(FINDS)))
-  const failed = new Map(checks.filter(({ outcome }) => outcome === 'failed').map(({ title, note }) => [title, note]))
-  assert.equal(code, 1)
-  for (const [flaw, [title, says]] of Object.entries(FINDS)) {
-    assert.ok(failed.has(title), `${flaw} got past “${title}”`)
-    assert.match(failed.get(title), says, flaw)
-  }
-  // And says nothing of what is not wrong.
-  const passed = new Set(checks.filter(({ outcome }) => outcome === 'passed').map(({ title }) => title))
-  for (const [title] of Object.values(ALONE)) assert.ok(passed.has(title), `“${title}” failed for something else’s reason`)
-  // So there is no check here that nothing has been seen to fail.
-  const known = new Set([...Object.values(FINDS), ...Object.values(ALONE)].map(([title]) => title))
-  assert.deepEqual([...new Set(checks.map(({ title }) => title))].filter((title) => !known.has(title)), [])
-})
+  test(`a service that does everything right passes, on both plans, where it ${way}`, () => {
+    const { code, report, checks, output } = certify(having(name, env))
+    const failed = checks.filter(({ outcome }) => outcome !== 'passed')
+    assert.deepEqual(failed, [], output)
+    assert.equal(report.passed, true)
+    assert.equal(code, 0)
+    assert.deepEqual(new Set(checks.map(({ plan }) => plan)), new Set(['full', 'basic']))
+    // Each looked at all there is, also at what someone signed out is shown.
+    assert.deepEqual(checks.filter(({ note }) => note), [])
+    // Passing is not being certified: somebody still has to look.
+    assert.ok(report.review.length > 0)
+  })
+
+  test(`each check finds what it is for, where it ${way}`, () => {
+    const { code, checks } = certify(having(`${name}-flawed`, { ...env, FLAWS: Object.keys(FINDS).join() }))
+    const failed = new Map(checks.filter(({ outcome }) => outcome === 'failed').map(({ title, note }) => [title, note]))
+    assert.equal(code, 1)
+    for (const [flaw, [title, says]] of Object.entries(FINDS)) {
+      if (env.STRAIGHT_ON && flaw in FINDS_TOO) continue
+      assert.ok(failed.has(title), `${flaw} got past “${title}”`)
+      assert.match(failed.get(title), says, flaw)
+    }
+    // And says nothing of what is not wrong.
+    const passed = new Set(checks.filter(({ outcome }) => outcome === 'passed').map(({ title }) => title))
+    for (const [title] of Object.values(ALONE)) assert.ok(passed.has(title), `“${title}” failed for something else’s reason`)
+    // So there is no check here that nothing has been seen to fail.
+    const known = new Set([...Object.values(FINDS), ...Object.values(ALONE)].map(([title]) => title))
+    assert.deepEqual([...new Set(checks.map(({ title }) => title))].filter((title) => !known.has(title)), [])
+  })
+}
+
+/** Where an app may say what went wrong, beside what else it has open to someone signed out. */
+const SAYS_SO = {
+  'on a page of its own, with another open to them': { STRAIGHT_ON: '1', OPEN_ABOUT: '1' },
+  'once, on the page they came from': { SAYS_ONCE: '1' },
+}
+
+for (const [where, env] of Object.entries(SAYS_SO)) {
+  test(`what an app shows to someone who turned back is looked at, where it says so ${where}`, () => {
+    // Coming back once signed out is only wrong where they would be sent on again.
+    const finds = Object.entries(FINDS_TOO).filter(([flaw]) => env.STRAIGHT_ON || flaw !== 'comes-back-signed-out')
+    const file = having(env.STRAIGHT_ON ? 'straight-flawed-too' : 'usual-flawed-too', { ...env, FLAWS: finds.map(([flaw]) => flaw).join() })
+    const { code, checks } = certify(file, { rest: ['--grep', finds.map(([, [title]]) => title).join('|')] })
+    assert.equal(code, 1)
+    for (const [flaw, [title, says]] of finds) {
+      const [check] = checks.filter((one) => one.title === title && one.plan === 'full')
+      assert.equal(check.outcome, 'failed', `${flaw} got past “${title}”`)
+      assert.match(check.note, says, flaw)
+    }
+  })
+}
 
 for (const [flaw, [title, says]] of Object.entries(ALONE)) {
   test(`“${title}” finds ${flaw}`, () => {
-    const { code, report, checks } = certify(flawed(flaw, flaw), { rest: ['--grep', title] })
+    // The harder way for each to be seen: a page of its own for them would do for one that signs nobody in.
+    const { code, report, checks } = certify(having(flaw, { STRAIGHT_ON: '1', FLAWS: flaw }), { rest: ['--grep', title] })
     const [check] = checks.filter(({ plan }) => plan === 'full')
     assert.equal(code, 1)
     assert.equal(check.outcome, 'failed')
