@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNone, expectSignedIn, expectSignedOut, landingOf, open, turnedAway } from '../../pages.ts'
+import { expectNone, expectSignedIn, expectSignedOut, landingOf, landingOfMember, open, turnedAway } from '../../pages.ts'
 import { answerConsent, arriveAt, arriveSignedOut, asking, consentFor, enter, givenToHarvest, isAt, newPerson } from '../../people.ts'
 import { reviewsOf, scopesOf } from '../../reviews.ts'
 import { tagOf } from '../../requirements.ts'
@@ -71,7 +71,7 @@ test.describe('integration', { tag: tagOf('integration') }, () => {
   test('signs people out, there and at the id service', async ({ page }) => {
     await newPerson(page, 'signs-out')
     await enter(page, app)
-    const member = await landingOf(page, app)
+    const member = await landingOfMember(page, app)
     await open(page, app.url)
     const address = `${app.url}${app.signOut.path}`
     if (app.signOut.method === 'GET') await page.goto(address)
