@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.1.0-alpha.7
+
 ## 0.1.0-alpha.6
 
 - An app may send everybody who isn't signed in straight to the id service, and signing out may end at the id service's own page: `fg-certify app` and `fg-certify distribution` take both ways ([#14](https://github.com/fairgarden/certification/pull/14))
