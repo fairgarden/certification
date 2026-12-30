@@ -10,7 +10,7 @@ import {
   TOKEN,
   tracesShown,
 } from '../../checks.ts'
-import { eachPage, eachPageEitherWay, expectNone, expectSignedOut, landingOf, pageAt } from '../../pages.ts'
+import { eachPage, eachPageEitherWay, expectNone, expectSignedOut, landingOf, landingOfMember, open, pageAt } from '../../pages.ts'
 import { asking, enter, givenToHarvest, isAt, newPerson, settleIn } from '../../people.ts'
 import { tagOf } from '../../requirements.ts'
 import { reviewsAt, reviewsOf, scopesOf } from '../../reviews.ts'
@@ -60,7 +60,7 @@ test.describe('security', { tag: tagOf('security') }, () => {
     await newPerson(page, 'cookies')
     const before = new Set((await context.cookies(app.url)).map(({ name }) => name))
     await settleIn(page, app)
-    const member = await landingOf(page, app)
+    const member = await landingOfMember(page, app)
     const cookies = (await context.cookies()).filter(({ name }) => !before.has(name))
 
     // Told by what they do, as nothing says which cookie is the session: with
@@ -134,7 +134,7 @@ test.describe('security', { tag: tagOf('security') }, () => {
     const stranger = await (await otherBrowser(context)).newPage()
     for (const path of app.memberPages) {
       const one = { ...app, memberPages: [path] }
-      await expectSignedOut(stranger, one, await landingOf(page, one), `${path} opens for someone signed out`)
+      await expectSignedOut(stranger, one, await landingOfMember(page, one), `${path} opens for someone signed out`)
     }
     await stranger.context().close()
   })
@@ -142,17 +142,17 @@ test.describe('security', { tag: tagOf('security') }, () => {
   test('finishes no sign-in but one this browser began', async ({ page, context }) => {
     await newPerson(page, 'forged')
     await settleIn(page, app)
-    const member = await landingOf(page, app)
+    const member = await landingOfMember(page, app)
     const callback = `${app.url}${app.callback}`
 
     const victim = await (await otherBrowser(context)).newPage()
     const forged = new URLSearchParams({ code: 'forged', state: 'forged', iss: id.url })
-    await victim.goto(`${callback}?${forged}`).catch(() => {})
+    await open(victim, `${callback}?${forged}`).catch(() => {})
     await expectSignedOut(victim, app, member, 'signed in with a code it was never given')
 
     // Someone's own sign-in, stopped just before the end, and the rest of it
     // sent to somebody else, who would then be in their account.
-    await victim.goto((await stoppedAtCallback(page)).href).catch(() => {})
+    await open(victim, (await stoppedAtCallback(page)).href).catch(() => {})
     await expectSignedOut(victim, app, member, 'finished a sign-in that another browser began: tie `state` to the browser')
     await victim.context().close()
   })
@@ -160,7 +160,7 @@ test.describe('security', { tag: tagOf('security') }, () => {
   test('takes no answer that does not say it is from the id service', async ({ page, context }) => {
     await newPerson(page, 'issuer')
     await enter(page, app)
-    const member = await landingOf(page, app)
+    const member = await landingOfMember(page, app)
 
     // Someone the id service knows, who is not signed in here any more: what
     // they share with it agreed already, so it answers at once.
@@ -180,13 +180,11 @@ test.describe('security', { tag: tagOf('security') }, () => {
       change(answer)
       // Nobody the id service knows from here on: an app may refuse it and ask again
       // from the start, and by its session they would be signed in as they should be.
-      for (const { name, domain, path } of known) await again.context().clearCookies({ name, domain, path })
-      await again.goto(answer.href).catch(() => {})
-      // Seen without the id service's session, which would sign them in again.
-      const left = await (await otherBrowser(context, await again.context().cookies(app.url))).newPage()
-      if ((await landingOf(left, app)) === member) took.push(what)
+      // What scripts can read is not that session, and may be how the app knows this browser.
+      for (const { name, domain, path } of known.filter(({ httpOnly }) => httpOnly)) await again.context().clearCookies({ name, domain, path })
+      await open(again, answer.href).catch(() => {})
+      if ((await landingOf(again, app)) === member) took.push(what)
       await again.context().close()
-      await left.context().close()
     }
     expectNone(took, 'It took an answer that is not the id service’s')
   })

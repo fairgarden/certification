@@ -4,7 +4,8 @@
 
 - An app may send everybody who isn't signed in straight to the id service, and signing out may end at the id service's own page: `fg-certify app` and `fg-certify distribution` take both ways ([#14](https://github.com/fairgarden/certification/pull/14))
 - `fg-certify app` is stricter. An app that never signs anybody in, or politely turns away somebody who shares no name, no longer passes where the page that says so works. The page for a sign-in that went wrong is looked at as every other, and must leave people there until they go on themselves ([#14](https://github.com/fairgarden/certification/pull/14))
-- `fg-certify app` also looks for scripts run from an address as somebody signed out. An app that refuses an answer and then asks again from the start no longer fails, one that answers 404 while it starts is waited for, and a `prepare` file needs no `package.json` beside it ([#14](https://github.com/fairgarden/certification/pull/14))
+- `fg-certify app` also looks for scripts run from an address as somebody signed out. An app that refuses an answer and then asks again from the start no longer fails, and a `prepare` file needs no `package.json` beside it ([#14](https://github.com/fairgarden/certification/pull/14))
+- `fg-certify app` finds a forged answer, or a sign-in that another browser began, also where an app finishes signing in by a script or shows people around once ([#15](https://github.com/fairgarden/certification/pull/15))
 
 ## 0.1.0-alpha.5
 

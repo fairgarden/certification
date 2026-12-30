@@ -42,6 +42,12 @@ const OPEN_ABOUT = env('OPEN_ABOUT', '') === '1'
 const SAYS_ONCE = env('SAYS_ONCE', '') === '1'
 /** Answer a sign-in it refuses by asking again from the start. */
 const BEGINS_AGAIN = env('BEGINS_AGAIN', '') === '1'
+/** Finish a sign-in by a script, on the page that the id service sends people back to. */
+const BY_SCRIPT = env('BY_SCRIPT', '') === '1'
+/** Show somebody around once, on the way to each of its members' pages. */
+const SHOWS_AROUND = env('SHOWS_AROUND', '') === '1'
+/** Know the browser that began a sign-in by a cookie of the whole site, which scripts can read. */
+const KNOWS_BY_SITE = env('KNOWS_BY_SITE', '') === '1'
 /** Let a test choose the scopes, and read the tokens. Never in a real service. */
 const INSPECT = env('INSPECT', '') === '1'
 /** Where to pass on the claims reviews sent to `/relay`, for a test to see them and their answers. */
@@ -100,7 +106,10 @@ interface Session {
   claims: Record<string, unknown>
 }
 const sessions = new Map<string, Session>()
-const flows = new Map<string, { verifier: string; nonce: string; returnTo: string }>()
+const flows = new Map<string, { verifier: string; nonce: string; returnTo: string; browser: string }>()
+/** Which of its members' pages somebody has been shown around. */
+const shownAround = new Set<string>()
+const isNewTo = (path: string, { claims }: Session): boolean => SHOWS_AROUND && !shownAround.has(`${claims.sub} ${path}`)
 
 /**
  * Who this is, to the id service: it alone has the key, and publishes the
@@ -137,6 +146,9 @@ const cookie = (name: string, value: string, maxAge: number) =>
     ...(name === 'session' && has('readable-session') ? [] : ['HttpOnly', 'SameSite=Lax']),
     ...(URL_.startsWith('https:') ? ['Secure'] : []),
   ].join('; ')
+
+/** The same browser at every service under one domain, as the id service is one of. */
+const siteCookie = (value: string) => `browser=${value}; Path=/; Domain=${new URL(URL_).hostname.split('.').slice(1).join('.')}; Max-Age=86400; SameSite=Lax`
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
@@ -259,6 +271,56 @@ const ownPath = (value: string | null): string => {
 const turnAway = (why: string, cookies: string[] = []): Answer =>
   SAYS_ONCE ? redirect('/', [...cookies, cookie('said', why, 60)]) : redirect(`/?error=${why}`, cookies)
 
+/** The end of a sign-in: what the id service says, checked, and a session for it. */
+const finish: Handler = async ({ req, url }) => {
+  const state = url.searchParams.get('state') ?? ''
+  const flow = flows.get(state)
+  const mine = has('unbound-callback') || (KNOWS_BY_SITE ? cookieOf(req, 'browser') === flow?.browser : cookieOf(req, 'flow') === state)
+  if (!flow || !mine) return turnAway('expired')
+  flows.delete(state)
+  const done = cookie('flow', '', 0)
+  if (url.searchParams.has('error')) {
+    if (has('fails-on-cancel')) throw new Error(url.searchParams.get('error')!)
+    return turnAway('cancelled', [done])
+  }
+  const configuration = await oidc()
+  const answered = new URL(`${URL_}${url.pathname}${url.search}`)
+  const issuer = answered.searchParams.get('iss')
+  if (issuer === null ? has('accepts-no-issuer') : has('ignores-issuer')) answered.searchParams.set('iss', ID_URL)
+  const DPoP = client.getDPoPHandle(configuration, await client.randomDPoPKeyPair('ES256'))
+  const tokens = await client
+    .authorizationCodeGrant(
+      configuration,
+      answered,
+      { pkceCodeVerifier: flow.verifier, expectedState: state, expectedNonce: flow.nonce, idTokenExpected: true },
+      undefined,
+      { DPoP }
+    )
+    .catch((error: unknown) => {
+      console.warn(`[${CLIENT_ID}] sign-in refused:`, (error as Error).message)
+      return undefined
+    })
+  if (!tokens) return BEGINS_AGAIN ? redirect('/auth/login', [done]) : turnAway('refused', [done])
+  const claims = { ...tokens.claims()! } as Record<string, unknown>
+  if (has('needs-everything') && !('name' in claims)) throw new Error('no name')
+  if (has('needs-verified-email') && claims.email === null) throw new Error('no address')
+  // Both say so politely, on a page that works.
+  if (has('never-signs-in') || (has('turns-away-nameless') && !('name' in claims))) return turnAway('refused', [done])
+  const sid = randomBytes(32).toString('base64url')
+  if (!has('loses-sign-in')) {
+    sessions.set(sid, { idToken: tokens.id_token!, accessToken: tokens.access_token, DPoP, claims })
+  }
+  return redirect(flow.returnTo, [done, cookie('session', sid, 12 * 60 * 60)])
+}
+
+/** What somebody sees once, on the way to one of its members' pages. */
+const shows =
+  (path: string, says: string): Handler =>
+  ({ session }) => {
+    if (session) shownAround.add(`${session.claims.sub} ${path}`)
+    return page('Welcome', `<p>${says}</p>`, session)
+  }
+
 const routes: Record<string, Handler> = {
   'GET /health': () => json(200, { ok: true }),
 
@@ -288,13 +350,25 @@ const routes: Record<string, Handler> = {
   'GET /about': ({ session }) =>
     STRAIGHT_ON && !OPEN_ABOUT && !session ? redirect('/auth/login?returnTo=/about') : page('About', '<p>Put back what you take.</p>', session),
 
-  'GET /shelf': ({ session }) =>
-    session ? page('Your Shelf', '<p>Nothing on it yet.</p>', session) : redirect('/auth/login?returnTo=/shelf'),
+  'GET /shelf': ({ session }) => {
+    if (!session) return redirect('/auth/login?returnTo=/shelf')
+    if (isNewTo('shelf', session)) return redirect('/welcome/shelf')
+    return page('Your Shelf', '<p>Nothing on it yet.</p>', session)
+  },
 
-  'GET /history': ({ session }) =>
-    session || has('open-member-page')
+  ...(SHOWS_AROUND
+    ? {
+        'GET /welcome/shelf': shows('shelf', 'Here is how borrowing works.'),
+        'GET /welcome/history': shows('history', 'Here is what is written down of it.'),
+      }
+    : {}),
+
+  'GET /history': ({ session }) => {
+    if (session && isNewTo('history', session)) return redirect('/welcome/history')
+    return session || has('open-member-page')
       ? page('What You Have Borrowed', '<p>A ladder, in May.</p>', session)
-      : redirect('/auth/login?returnTo=/history'),
+      : redirect('/auth/login?returnTo=/history')
+  },
 
   ...(has('password-page')
     ? {
@@ -308,12 +382,13 @@ const routes: Record<string, Handler> = {
     ? { 'GET /.env': () => ({ headers: { 'content-type': 'text/plain' }, body: `SESSION_SECRET=${'x'.repeat(16)}\n` }) }
     : {}),
 
-  'GET /auth/login': async ({ url }) => {
+  'GET /auth/login': async ({ req, url }) => {
     const configuration = await oidc()
     const verifier = client.randomPKCECodeVerifier()
     const state = client.randomState()
     const nonce = client.randomNonce()
-    flows.set(state, { verifier, nonce, returnTo: ownPath(url.searchParams.get('returnTo')) })
+    const browser = cookieOf(req, 'browser') ?? randomUUID()
+    flows.set(state, { verifier, nonce, returnTo: ownPath(url.searchParams.get('returnTo')), browser })
     const asked = INSPECT ? url.searchParams.get('scope') : null
     const prompt = INSPECT ? url.searchParams.get('prompt') : null
     const parameters: Record<string, string> = {
@@ -330,7 +405,7 @@ const routes: Record<string, Handler> = {
       ? client.buildAuthorizationUrl(configuration, parameters)
       : await client.buildAuthorizationUrlWithPAR(configuration, parameters)
     // Kept by this browser, so that only it can finish what it began.
-    const answer = redirect(to.href, [cookie('flow', state, 600)])
+    const answer = redirect(to.href, [KNOWS_BY_SITE ? siteCookie(browser) : cookie('flow', state, 600)])
     if (!has('sign-in-elsewhere')) return answer
     // By way of another site, as a sign-in hosted by its maker goes.
     return redirect(`http://tools.localhost:${PORT}/auth/relay?to=${encodeURIComponent(String(answer.headers!.location))}`, [
@@ -342,46 +417,24 @@ const routes: Record<string, Handler> = {
     ? { 'GET /auth/relay': ({ url }: { url: URL }) => redirect(url.searchParams.get('to')!) }
     : {}),
 
-  'GET /auth/callback': async ({ req, url }) => {
-    const state = url.searchParams.get('state') ?? ''
-    const flow = flows.get(state)
-    const mine = has('unbound-callback') || cookieOf(req, 'flow') === state
-    if (!flow || !mine) return turnAway('expired')
-    flows.delete(state)
-    const done = cookie('flow', '', 0)
-    if (url.searchParams.has('error')) {
-      if (has('fails-on-cancel')) throw new Error(url.searchParams.get('error')!)
-      return turnAway('cancelled', [done])
-    }
-    const configuration = await oidc()
-    const answered = new URL(`${URL_}${url.pathname}${url.search}`)
-    const issuer = answered.searchParams.get('iss')
-    if (issuer === null ? has('accepts-no-issuer') : has('ignores-issuer')) answered.searchParams.set('iss', ID_URL)
-    const DPoP = client.getDPoPHandle(configuration, await client.randomDPoPKeyPair('ES256'))
-    const tokens = await client
-      .authorizationCodeGrant(
-        configuration,
-        answered,
-        { pkceCodeVerifier: flow.verifier, expectedState: state, expectedNonce: flow.nonce, idTokenExpected: true },
-        undefined,
-        { DPoP }
-      )
-      .catch((error: unknown) => {
-        console.warn(`[${CLIENT_ID}] sign-in refused:`, (error as Error).message)
-        return undefined
-      })
-    if (!tokens) return BEGINS_AGAIN ? redirect('/auth/login', [done]) : turnAway('refused', [done])
-    const claims = { ...tokens.claims()! } as Record<string, unknown>
-    if (has('needs-everything') && !('name' in claims)) throw new Error('no name')
-    if (has('needs-verified-email') && claims.email === null) throw new Error('no address')
-    // Both say so politely, on a page that works.
-    if (has('never-signs-in') || (has('turns-away-nameless') && !('name' in claims))) return turnAway('refused', [done])
-    const sid = randomBytes(32).toString('base64url')
-    if (!has('loses-sign-in')) {
-      sessions.set(sid, { idToken: tokens.id_token!, accessToken: tokens.access_token, DPoP, claims })
-    }
-    return redirect(flow.returnTo, [done, cookie('session', sid, 12 * 60 * 60)])
-  },
+  'GET /auth/callback': BY_SCRIPT
+    ? async () => {
+        const script = "fetch('/auth/finish' + location.search).then((answer) => answer.json()).then(({ to }) => location.replace(to))"
+        const shown = await page('One Moment', `<p>Signing you in.</p><script>${script}</script>`, undefined)
+        const policy = `${shown.headers?.['content-security-policy']}; script-src 'unsafe-inline'; connect-src 'self'`
+        return { ...shown, headers: { ...shown.headers, 'content-security-policy': policy } }
+      }
+    : finish,
+
+  ...(BY_SCRIPT
+    ? {
+        'GET /auth/finish': async (asked: Parameters<Handler>[0]) => {
+          const { headers } = await finish({ ...asked, url: new URL(`/auth/callback${asked.url.search}`, asked.url) })
+          const answer = json(200, { to: headers!.location })
+          return { ...answer, headers: { ...answer.headers, 'set-cookie': headers!['set-cookie'] } }
+        },
+      }
+    : {}),
 
   // What the id service checks this one by.
   'GET /auth/jwks': async () => {

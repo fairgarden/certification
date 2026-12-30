@@ -168,6 +168,37 @@ for (const [where, env] of Object.entries(SAYS_SO)) {
   })
 }
 
+/**
+ * What an app may well do, that a check has to see past: it passes with nothing
+ * wrong, and what is wrong is found all the same. Flaws are tried apart where
+ * with one of them there, a check finds another whatever it does.
+ */
+const SEES_PAST = {
+  'finishes a sign-in by a script': [{ STRAIGHT_ON: '1', BY_SCRIPT: '1' }, ['ignores-issuer', 'accepts-no-issuer', 'unbound-callback']],
+  'shows somebody around once': [{ SHOWS_AROUND: '1' }, ['ignores-issuer', 'unbound-callback', 'keeps-session', 'open-member-page'], ['readable-session']],
+  'knows a browser by a cookie of the whole site': [{ KNOWS_BY_SITE: '1' }, ['ignores-issuer', 'accepts-no-issuer']],
+}
+
+for (const [does, [env, ...groups]] of Object.entries(SEES_PAST)) {
+  const finds = groups.flat().map((flaw) => [flaw, ...FINDS[flaw]])
+  const rest = ['--grep', [...new Set(finds.map(([, title]) => title))].join('|')]
+  const name = Object.keys(env).at(-1).toLowerCase()
+
+  test(`an app that ${does} passes, and with something wrong it is found`, () => {
+    const right = certify(having(name, env), { rest })
+    assert.deepEqual(right.checks.filter(({ outcome }) => outcome === 'failed'), [], right.output)
+    for (const flaws of groups) {
+      const { code, checks } = certify(having(`${name}-flawed`, { ...env, FLAWS: flaws.join() }), { rest })
+      assert.equal(code, 1)
+      for (const [flaw, title, says] of finds.filter(([one]) => flaws.includes(one))) {
+        const [check] = checks.filter((one) => one.title === title && one.plan === 'full')
+        assert.equal(check.outcome, 'failed', `${flaw} got past “${title}”`)
+        assert.match(check.note, says, flaw)
+      }
+    }
+  })
+}
+
 for (const [flaw, [title, says]] of Object.entries(ALONE)) {
   test(`“${title}” finds ${flaw}`, () => {
     // The harder way for each to be seen: a page of its own for them would do for one that signs nobody in.

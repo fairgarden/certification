@@ -247,6 +247,12 @@ export const landingOf = async (page: Page, app: App): Promise<string> => {
   return isAt(page.url(), app) ? new URL(page.url()).pathname : ELSEWHERE
 }
 
+/** The same for somebody signed in, to know them by from here on: the second time, as an app may show somebody around once. */
+export const landingOfMember = async (page: Page, app: App): Promise<string> => {
+  await landingOf(page, app)
+  return landingOf(page, app)
+}
+
 /**
  * That an app takes whoever has this browser for someone signed in. `stranger`
  * is where the member page took them when they were not.
