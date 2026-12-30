@@ -22,7 +22,10 @@ it to find: the reference service takes a list of `FLAWS`, such as
 
 `test/e2e/certify.test.js` certifies it twice. As it is, it has to pass every
 check. With every flaw, each check has to find its own, and say so in words the
-app's maker can use. A check without a flaw fails that test.
+app's maker can use. A check without a flaw fails that test. It does both again
+with a service that sends everybody straight to the id service, where someone
+signed out sees next to nothing of it. Flaws that would hide another are tried
+apart.
 
 ## Running them
 

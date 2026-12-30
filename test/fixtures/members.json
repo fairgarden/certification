@@ -5,6 +5,6 @@
   "claims": "membership",
   "vendor": { "names": ["FairGarden", "Fair Garden"], "domains": ["fairgarden.dev", "fairgarden.org"] },
   "pages": ["/"],
-  "memberPages": ["/profile", "/referrals", "/appearance"],
+  "memberPages": ["/profile", "/referrals"],
   "prepare": "members.prepare.js"
 }

@@ -2,9 +2,12 @@ import { expect, test } from '@playwright/test'
 import {
   answerConsent,
   arriveAt,
+  asksAgain,
   consentFor,
   enter,
   givenToHarvest,
+  goToSignIn,
+  isAt,
   join,
   newEmail,
   newPerson,
@@ -18,7 +21,7 @@ import { deployment } from '../../running.ts'
 
 /** Getting into one service by way of another, which is where the most modules meet. */
 
-const { id, members, harvest } = deployment
+const { id, members, harvest, organization } = deployment
 
 test('each service asks the id service ahead of the browser, and is known there', async ({ page }) => {
   await readsEnglish(page.context())
@@ -59,8 +62,7 @@ test('each service is known by keys that nobody else has', async ({ request }) =
 })
 
 test('someone new goes from members to an account and back, in the language they picked', async ({ page }) => {
-  await page.goto(members.url)
-  await page.getByRole('link', { name: 'Sign In' }).click()
+  await goToSignIn(page, members.url)
   await page.locator('li[lang="es"]').getByRole('button').click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'es')
 
@@ -132,12 +134,18 @@ test('someone sent to sign in comes back to the page they asked for', async ({ p
 
 test('someone who changes their mind at the id service is told so by the service they came from', async ({ page }) => {
   await readsEnglish(page.context())
-  await page.goto(members.url)
-  await page.getByRole('link', { name: 'Sign In' }).click()
+  await goToSignIn(page, members.url)
   await signUp(page, { email: newEmail('mind'), name: 'Robin Gardener' })
   await expect(consentFor(page, members)).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await arriveAt(page, members)
   await expect(page.getByText('You cancelled signing in.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Sign In' })).toBeVisible()
+  // Its own page, with a way to try again: it does not send them straight back.
+  await expect(asksAgain(page)).toBeVisible()
+  expect(isAt(page.url(), members)).toBe(true)
+  // The one page every kind of service has for somebody who isn't signed in there: under the organization's name too.
+  const name = `${organization} ${members.name}`
+  await expect(page).toHaveTitle(name)
+  const logo = page.getByRole('link', { name: `${name} home` }).locator('img')
+  await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
 })

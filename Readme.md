@@ -70,8 +70,9 @@ pnpm test:e2e   # the tests between modules, then the checks' own
 
 The second needs a distribution: the one around this folder, or for a clone of
 it alone, the one `FG_DISTRIBUTION` names. It certifies the service in
-`src/reference/service.ts` twice: as it is, which has to pass every check, and
-with something wrong for each check to find.
+`src/reference/service.ts` as it is, which has to pass every check, and with
+something wrong for each check to find: once with a page to sign in from, and once
+sending everybody straight to the id service.
 
 <!-- fg:releasing -->
 

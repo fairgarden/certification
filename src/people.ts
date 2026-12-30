@@ -105,6 +105,39 @@ export const introduce = async (page: Page, name: string, { preferredName, gende
   await page.getByRole('button', { name: 'Continue' }).click()
 }
 
+/** The way in on a service's own page, where it shows one. */
+const wayIn = (page: Page): Locator => page.getByRole('link', { name: 'Sign In', exact: true }).first()
+
+/**
+ * Open a page of a service as somebody who isn't signed in there, and go on to
+ * the id service. Some have a page of their own first, with a link; others send
+ * everybody straight on.
+ */
+export const goToSignIn = async (page: Page, url: string): Promise<void> => {
+  const isThere = (address: URL) => isAt(address, id) && address.pathname.includes('/interaction/')
+  await page.goto(url)
+  const there = page.waitForURL(isThere).then(() => 'there' as const)
+  // Waited for again below, if it is not the first to happen.
+  there.catch(() => {})
+  const link = wayIn(page)
+    .waitFor()
+    .then(() => 'link' as const)
+  link.catch(() => {})
+  if ((await Promise.race([there, link])) === 'there') return
+  await wayIn(page).click()
+  await page.waitForURL(isThere)
+}
+
+/**
+ * What a service comes to for somebody who isn't signed in there: its own page
+ * with a way in, or the id service asking who they are.
+ */
+export const asksWhoItIs = (page: Page, { name }: { name: string }): Locator =>
+  wayIn(page).or(page.getByRole('heading', { name: `Sign in to ${name}`, exact: true })).first()
+
+/** The way in on the page a service has for a sign-in that went wrong, or that ended somewhere else. */
+export const asksAgain = (page: Page): Locator => wayIn(page).or(page.getByRole('link', { name: 'Try Again', exact: true })).first()
+
 /** On the sign-in page of the id service, as someone it has never seen: as far as what they will share. */
 export const signUp = async (page: Page, { email, name, preferredName }: { email: string; name: string; preferredName?: string }): Promise<void> => {
   await giveEmail(page, email)
@@ -141,8 +174,7 @@ export const newPerson = async (
 ): Promise<Person> => {
   const email = newEmail(label)
   await readsEnglish(page.context())
-  await page.goto(`${id.url}/account`)
-  await page.getByRole('link', { name: 'Sign In' }).click()
+  await goToSignIn(page, `${id.url}/account`)
   await signUp(page, { email, name, preferredName })
   // The page before has a field of that name as well.
   await expect(page).toHaveURL(`${id.url}/account`)
@@ -199,6 +231,25 @@ export const arriveAt = async (page: Page, service: Service): Promise<void> => {
   await page.waitForURL((url) => isAt(url, service) && !passing.includes(url.pathname), { timeout: 20_000 })
 }
 
+/**
+ * Wait until signing out is done, which a service asked the id service for: back
+ * at the service, or at the id service's own page, which says so. A service that
+ * sends everybody straight on to sign in asks to be left there, or they would be
+ * in again before they knew that they were out.
+ */
+export const arriveSignedOut = async (page: Page, service: Service): Promise<void> => {
+  const isAsked = (url: URL) => isAt(url, id) && url.pathname.includes('/interaction/')
+  await page.waitForURL((url) => isAt(url, service) || isAsked(url) || (isAt(url, id) && url.pathname.endsWith('/signed-out')), {
+    timeout: 20_000,
+  })
+  // A page may go on by itself once it has loaded.
+  await page.waitForTimeout(1_000)
+  expect(
+    isAsked(new URL(page.url())),
+    'signing out leaves them signed out, and not at the id service asking who they are: an app that sends everybody there asks for no `post_logout_redirect_uri`'
+  ).toBe(false)
+}
+
 /** Sign in to a service as someone the id service knows in this browser, sharing as told if it has not asked before. */
 export const enter = async (
   page: Page,
@@ -222,10 +273,10 @@ export const enter = async (
 export const settleIn = async (page: Page, app: App): Promise<void> => {
   await enter(page, app)
   if (!app.prepare) return
-  const { default: prepare } = (await import(pathToFileURL(app.prepare).href)) as {
-    default: (given: { page: Page; url: string }) => Promise<void>
-  }
-  await prepare({ page, url: app.url })
+  type Prepare = (given: { page: Page; url: string }) => Promise<void>
+  const { default: prepare } = (await import(pathToFileURL(app.prepare).href)) as { default: Prepare | { default: Prepare } }
+  // One in it, where no package.json beside the file says that it is a module.
+  await (typeof prepare === 'function' ? prepare : prepare.default)({ page, url: app.url })
 }
 
 /** What Harvest was given. */

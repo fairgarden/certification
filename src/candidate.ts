@@ -27,7 +27,7 @@ export interface Candidate {
   claims: string | undefined
   /** Who makes it, and so what a white-label page never says. */
   vendor: { names: string[]; domains: string[] }
-  /** Pages anyone may open. */
+  /** Pages anyone may open, or that an app opens on: one that sends everybody to sign in first names them as well. */
   pages: string[]
   /** Pages for someone signed in: anyone else is sent elsewhere, or answered 401, 403 or 404. */
   memberPages: string[]

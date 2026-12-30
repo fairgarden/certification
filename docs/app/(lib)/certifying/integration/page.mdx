@@ -6,16 +6,18 @@ them out again.
 ## What is checked
 
 - **Signing in.** It sends someone to the id service, which asks what to share
-  with it, and they come back signed in. The next time, they are not asked
-  anything.
+  with it, and they come back signed in: a member page opens, without sending them
+  to sign in again. The next time, they are not asked anything.
 - **Sharing nothing.** Someone who shares only their account ID is let in. There
   is no name, email address or language to go by.
 - **An unverified address.** Someone who has not opened the link in their email
   yet is let in too.
 - **Changing their mind.** Someone who cancels at the id service lands on a page
-  that works, signed in to nothing, and is not sent straight back.
+  that works, signed in to nothing. They are not sent straight back, nor by the
+  page itself a few seconds later.
 - **Signing out.** It ends its own session, then goes to the id service to end
-  that one, which brings them back.
+  that one. They end at the app again, or at the id service's page that says they
+  are signed out.
 - **Claims**, when it supplies any. It answers the id service's `ClaimsReview`
   with that review's `uid` and only the claims it was asked for.
 
@@ -34,6 +36,25 @@ and can change the next time they sign in.
 
 So let someone in on `sub` alone. Ask for an address when something needs one,
 and say why, rather than at the door.
+
+## Straight to the id service
+
+An app may have a page with a link to sign in, or send everybody who isn't signed
+in to the id service at once, from any page. Both pass. One that sends them at
+once needs three things:
+
+- A page of its own for a sign-in that went wrong, which sends nobody on by
+  itself. Somebody who cancelled would otherwise be asked again for ever.
+- No `post_logout_redirect_uri` when signing out. Brought back to the app, they
+  would be sent on to sign in again. The id service's own page says that they are
+  signed out. Its button leads back to the app from id 0.1.0-alpha.8, and to their
+  account before that.
+- The page they asked for, kept until they are back. No check looks for this one.
+
+Whichever way it is, the checks also look at the page for a sign-in that went
+wrong, which nothing links to. They come to it as people do: at the id service, by
+pressing *Cancel* when it asks what to share. What it says may be said only once,
+as it is not opened again.
 
 ## What trips apps up
 

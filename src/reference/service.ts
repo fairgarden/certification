@@ -34,6 +34,14 @@ const VENDOR_URL = env('VENDOR_URL', '')
 const PLAN = env('PLAN', 'full')
 /** The one scope it supplies a claim for, of the same name; none by default. */
 const CLAIM = env('CLAIM', '')
+/** Send everybody straight to the id service, with a page of its own only for a sign-in that went wrong. */
+const STRAIGHT_ON = env('STRAIGHT_ON', '') === '1'
+/** With `STRAIGHT_ON`: but for this page, which anybody may open. */
+const OPEN_ABOUT = env('OPEN_ABOUT', '') === '1'
+/** Say what went wrong with a sign-in once, on its first page, and not from an address of its own. */
+const SAYS_ONCE = env('SAYS_ONCE', '') === '1'
+/** Answer a sign-in it refuses by asking again from the start. */
+const BEGINS_AGAIN = env('BEGINS_AGAIN', '') === '1'
 /** Let a test choose the scopes, and read the tokens. Never in a real service. */
 const INSPECT = env('INSPECT', '') === '1'
 /** Where to pass on the claims reviews sent to `/relay`, for a test to see them and their answers. */
@@ -43,12 +51,17 @@ const relayed: Array<{ authorization: string; asked: { request?: { subject?: str
 /** Something wrong, for each of the certification checks to find. */
 export const FLAWS = [
   'loses-sign-in',
+  'never-signs-in',
+  'turns-away-nameless',
   'needs-everything',
   'needs-verified-email',
   'fails-on-cancel',
+  'goes-on-after-cancel',
   'keeps-session',
+  'comes-back-signed-out',
   'drops-claims-reviews',
   'password-page',
+  'password-after-cancel',
   'no-par',
   'other-provider',
   'fixed-domain',
@@ -70,6 +83,7 @@ export const FLAWS = [
   'accepts-no-issuer',
   'open-redirect',
   'reflects-input',
+  'reflects-when-out',
   'exposed-files',
   'shares-with-any-origin',
   'trusts-any-review',
@@ -186,7 +200,7 @@ const page = async (title: string, body: string, session: Session | undefined): 
               `form-action 'self' ${idOrigin}`,
               "base-uri 'none'",
               "frame-ancestors 'none'",
-              ...(has('reflects-input') ? ["script-src 'unsafe-inline'"] : []),
+              ...(has('reflects-input') || has('reflects-when-out') ? ["script-src 'unsafe-inline'"] : []),
             ].join('; '),
           }),
     },
@@ -241,20 +255,38 @@ const ownPath = (value: string | null): string => {
   return target.origin === new URL(URL_).origin ? `${target.pathname}${target.search}` : '/'
 }
 
+/** Back to its first page, which says that they were not signed in. */
+const turnAway = (why: string, cookies: string[] = []): Answer =>
+  SAYS_ONCE ? redirect('/', [...cookies, cookie('said', why, 60)]) : redirect(`/?error=${why}`, cookies)
+
 const routes: Record<string, Handler> = {
   'GET /health': () => json(200, { ok: true }),
 
-  'GET /': ({ url, session }) => {
+  'GET /': async ({ req, url, session }) => {
+    const wentWrong = SAYS_ONCE ? cookieOf(req, 'said') !== undefined : url.searchParams.has('error')
+    // Never on by itself from what went wrong, or somebody who cancelled would be asked again for ever.
+    if (STRAIGHT_ON && !session && !wentWrong) return redirect('/auth/login')
     // Said in its own words: what came in the address is never shown.
-    const problem = url.searchParams.has('error') ? '<p role="alert">You were not signed in. Try again.</p>' : ''
-    const said = has('reflects-input') ? [...url.searchParams.values()].join(' ') : ''
+    const isTurnedAway = !session && wentWrong
+    const problem = wentWrong ? '<p role="alert">You were not signed in. Try again.</p>' : ''
+    const password = has('password-after-cancel') && isTurnedAway ? '<form method="post"><label>Password <input type="password" name="password"></label></form>' : ''
+    const said = has('reflects-input') || (has('reflects-when-out') && !session) ? [...url.searchParams.values()].join(' ') : ''
     // By name, or not at all: neither it nor the address is there unless they shared it.
     const who = session ? `<p>Hello, ${escape(String(session.claims.name ?? 'neighbour'))}.</p>` : '<p>What there is to share, and who has it.</p>'
     const leak = has('token-in-page') && session ? `<pre>${session.idToken}</pre>` : ''
-    return page('Home', `${problem}${said}${who}${leak}`, session)
+    const home = await page('Home', `${problem}${password}${said}${who}${leak}`, session)
+    return {
+      ...home,
+      headers: {
+        ...home.headers,
+        ...(SAYS_ONCE && wentWrong ? { 'set-cookie': cookie('said', '', 0) } : {}),
+        ...(has('goes-on-after-cancel') && isTurnedAway ? { refresh: '2;url=/auth/login' } : {}),
+      },
+    }
   },
 
-  'GET /about': ({ session }) => page('About', '<p>Put back what you take.</p>', session),
+  'GET /about': ({ session }) =>
+    STRAIGHT_ON && !OPEN_ABOUT && !session ? redirect('/auth/login?returnTo=/about') : page('About', '<p>Put back what you take.</p>', session),
 
   'GET /shelf': ({ session }) =>
     session ? page('Your Shelf', '<p>Nothing on it yet.</p>', session) : redirect('/auth/login?returnTo=/shelf'),
@@ -314,12 +346,12 @@ const routes: Record<string, Handler> = {
     const state = url.searchParams.get('state') ?? ''
     const flow = flows.get(state)
     const mine = has('unbound-callback') || cookieOf(req, 'flow') === state
-    if (!flow || !mine) return redirect('/?error=expired')
+    if (!flow || !mine) return turnAway('expired')
     flows.delete(state)
     const done = cookie('flow', '', 0)
     if (url.searchParams.has('error')) {
       if (has('fails-on-cancel')) throw new Error(url.searchParams.get('error')!)
-      return redirect('/?error=cancelled', [done])
+      return turnAway('cancelled', [done])
     }
     const configuration = await oidc()
     const answered = new URL(`${URL_}${url.pathname}${url.search}`)
@@ -338,10 +370,12 @@ const routes: Record<string, Handler> = {
         console.warn(`[${CLIENT_ID}] sign-in refused:`, (error as Error).message)
         return undefined
       })
-    if (!tokens) return redirect('/?error=refused', [done])
+    if (!tokens) return BEGINS_AGAIN ? redirect('/auth/login', [done]) : turnAway('refused', [done])
     const claims = { ...tokens.claims()! } as Record<string, unknown>
     if (has('needs-everything') && !('name' in claims)) throw new Error('no name')
     if (has('needs-verified-email') && claims.email === null) throw new Error('no address')
+    // Both say so politely, on a page that works.
+    if (has('never-signs-in') || (has('turns-away-nameless') && !('name' in claims))) return turnAway('refused', [done])
     const sid = randomBytes(32).toString('base64url')
     if (!has('loses-sign-in')) {
       sessions.set(sid, { idToken: tokens.id_token!, accessToken: tokens.access_token, DPoP, claims })
@@ -361,7 +395,8 @@ const routes: Record<string, Handler> = {
     if (origin && origin !== new URL(URL_).origin) return json(403, { error: 'Sign out from this service.' })
     if (sid && !has('keeps-session')) sessions.delete(sid)
     const end = client.buildEndSessionUrl(await oidc(), {
-      post_logout_redirect_uri: URL_,
+      // Brought back here, they would be sent on to sign in again: so it ends at the id service, which says that they are out.
+      ...(STRAIGHT_ON && !has('comes-back-signed-out') ? {} : { post_logout_redirect_uri: URL_ }),
       ...(session ? { id_token_hint: session.idToken } : {}),
     })
     return redirect(end.href, has('keeps-session') ? [] : [cookie('session', '', 0)])

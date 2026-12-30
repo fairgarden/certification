@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNone, expectSignedOut, landingOf, open } from '../../pages.ts'
-import { answerConsent, arriveAt, asking, consentFor, enter, givenToHarvest, isAt, newPerson } from '../../people.ts'
+import { expectNone, expectSignedIn, expectSignedOut, landingOf, open, turnedAway } from '../../pages.ts'
+import { answerConsent, arriveAt, arriveSignedOut, asking, consentFor, enter, givenToHarvest, isAt, newPerson } from '../../people.ts'
 import { reviewsOf, scopesOf } from '../../reviews.ts'
 import { tagOf } from '../../requirements.ts'
 import { certified, deployment } from '../../running.ts'
@@ -11,6 +11,9 @@ const { id, harvest } = deployment
 interface Answered {
   response: { claims: Record<string, unknown> }
 }
+
+/** How long to stay at a page, to see whether it goes on by itself. */
+const LINGER = 4_000
 
 /** That a page is one, and not what is left when something broke. */
 const expectWorking = async (page: Page, message: string) => {
@@ -26,7 +29,7 @@ test.describe('integration', { tag: tagOf('integration') }, () => {
     await answerConsent(page, 'as offered')
     await arriveAt(page, app)
     await expectWorking(page, 'where it puts people who have signed in')
-    expect(await landingOf(page, app), `${app.memberPages[0]} opens for them, which it did not before`).not.toBe(stranger)
+    await expectSignedIn(page, app, stranger, `${app.memberPages[0]} opens for them, which it did not before`)
 
     // Known from now on: straight in, with nothing to answer.
     await page.goto(`${app.url}${app.signIn}`)
@@ -41,7 +44,7 @@ test.describe('integration', { tag: tagOf('integration') }, () => {
     const stranger = await landingOf(page, app)
     await enter(page, app, { share: 'nothing' })
     await expectWorking(page, 'where it puts someone it knows nothing about')
-    expect(await landingOf(page, app), 'it knows they are signed in').not.toBe(stranger)
+    await expectSignedIn(page, app, stranger, 'it knows they are signed in')
   })
 
   test('lets in someone who has not verified their email address', async ({ page }) => {
@@ -50,18 +53,18 @@ test.describe('integration', { tag: tagOf('integration') }, () => {
     const stranger = await landingOf(page, app)
     await enter(page, app, { share: 'everything' })
     await expectWorking(page, 'where it puts someone with no address it can use')
-    expect(await landingOf(page, app), 'it knows they are signed in').not.toBe(stranger)
+    await expectSignedIn(page, app, stranger, 'it knows they are signed in')
   })
 
   test('copes with someone who changes their mind at the id service', async ({ page }) => {
     await newPerson(page, 'cancels')
     const stranger = await landingOf(page, app)
-    await page.goto(`${app.url}${app.signIn}`)
-    await expect(consentFor(page, app)).toBeVisible()
-    await page.getByRole('button', { name: 'Cancel' }).click()
-    await arriveAt(page, app)
-    await expectWorking(page, 'where it puts someone who cancelled')
-    expect(isAt(page.url(), app), 'it does not send them straight back').toBe(true)
+    const shown = await turnedAway(page, app)
+    expect(shown, 'it does not send someone who cancelled straight back').toBeDefined()
+    expect(shown!.response.status(), 'where it puts someone who cancelled').toBeLessThan(400)
+    // Nor a moment later: they would be asked again for ever.
+    await page.waitForTimeout(LINGER)
+    expect(isAt(page.url(), app), 'it leaves someone who cancelled there, until they go on themselves').toBe(true)
     expect(await landingOf(page, app), 'nobody is signed in').toBe(stranger)
   })
 
@@ -82,7 +85,7 @@ test.describe('integration', { tag: tagOf('integration') }, () => {
     }
     await expect(page.getByRole('heading', { name: 'Sign out?' }), 'the id service asks whether to').toBeVisible()
     await page.getByRole('button', { name: 'Sign Out' }).click()
-    await arriveAt(page, app)
+    await arriveSignedOut(page, app)
     await expectSignedOut(page, app, member, 'nobody is signed in any more')
     await page.goto(`${app.url}${app.signIn}`)
     await expect(page.getByRole('heading', { name: `Sign in to ${app.name}` }), 'the id service asks who it is').toBeVisible()

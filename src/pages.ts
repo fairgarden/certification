@@ -2,15 +2,19 @@ import { expect, test, type Browser, type Page, type Request, type Response } fr
 import { ATTRIBUTION } from './requirements.ts'
 import type { App } from './deployment.ts'
 import { PARTIAL } from './handover.ts'
-import { isAt } from './people.ts'
+import { consentFor, isAt, newEmail, readsEnglish, signUp } from './people.ts'
+import { deployment } from './running.ts'
 
 /** Looking at an app nobody here has seen before: where its pages are, and what is on them. */
 
 /** Enough to find a forgotten page, and few enough to finish. The report says when there were more. */
 export const MOST_PAGES = 40
 
-/** A service with pages to look at: an app, or the id service. */
-export type Site = Pick<App, 'url' | 'pages' | 'memberPages' | 'signIn' | 'callback' | 'signOut'>
+/**
+ * A service with pages to look at: an app, or the id service. The id service has
+ * no name here, as it asks nobody what to share with itself.
+ */
+export type Site = Pick<App, 'url' | 'pages' | 'memberPages' | 'signIn' | 'callback' | 'signOut'> & { name?: string }
 
 /** Where one of its pages is, as a browser writes it. */
 export const pageAt = (app: Site, path: string): string => new URL(`${app.url}${path === '/' ? '' : path}`).href
@@ -42,11 +46,11 @@ const isAhead = (request: Request): boolean => {
 }
 
 /**
- * Open an address and let it settle: it may go somewhere else by itself once
- * it has loaded. A page that is never quiet, as one that polls is not, is
- * taken as it is after a few seconds.
+ * Do something that takes a page somewhere, and let it settle: it may go on by
+ * itself once it has loaded. A page that is never quiet, as one that polls is
+ * not, is taken as it is after a few seconds.
  */
-export const open = async (page: Page, url: string): Promise<Opened> => {
+const settling = async <T>(page: Page, act: () => Promise<T>): Promise<T> => {
   const waiting = new Set<Request>()
   let last = Date.now()
   const begun = (request: Request) => {
@@ -59,16 +63,22 @@ export const open = async (page: Page, url: string): Promise<Opened> => {
   }
   page.on('request', begun).on('requestfinished', over).on('requestfailed', over)
   try {
-    const response = await page.goto(url)
+    const done = await act()
     for (const until = Date.now() + ENOUGH; Date.now() < until; ) {
       if (waiting.size === 0 && Date.now() - last >= QUIET) break
       await page.waitForTimeout(50)
     }
-    return { url, response: response! }
+    return done
   } finally {
     page.off('request', begun).off('requestfinished', over).off('requestfailed', over)
   }
 }
+
+/** Open an address, and let it settle. */
+export const open = async (page: Page, url: string): Promise<Opened> => ({
+  url,
+  response: (await settling(page, () => page.goto(url)))!,
+})
 
 /**
  * Visit every page that can be found, as whoever is signed in: the ones the
@@ -111,12 +121,71 @@ export const eachPage = async (
       queue.push(found.href)
     }
   }
-  if (queue.length > 0) {
-    const description = `There were more than the ${MOST_PAGES} pages it looked at.`
-    const { annotations } = test.info()
-    if (!annotations.some(({ type }) => type === PARTIAL)) annotations.push({ type: PARTIAL, description })
-  }
+  if (queue.length > 0) notePartial(`There were more than the ${MOST_PAGES} pages it looked at.`)
   return visited
+}
+
+/**
+ * Go back from the id service without having signed in: by changing their mind
+ * once it asks what to share, which is how somebody comes to it. Whoever has no
+ * account in this browser makes one first. The id service asks nobody that on
+ * the way to its own pages, so there its callback is told that it went wrong.
+ */
+const turnBack = async (page: Page, app: Site): Promise<void> => {
+  if (app.name === undefined) {
+    await page.goto(`${pageAt(app, app.callback)}?error=access_denied&state=not-one`)
+    return
+  }
+  await readsEnglish(page.context())
+  await page.goto(pageAt(app, app.signIn))
+  const asked = consentFor(page, { name: app.name })
+  const email = page.getByRole('textbox', { name: 'Email Address', exact: true })
+  await expect(asked.or(email), 'the id service asks who it is, or what to share').toBeVisible()
+  if (await email.isVisible()) await signUp(page, { email: newEmail('turns-back'), name: 'Robin Gardener' })
+  await expect(asked).toBeVisible()
+  const before = page.url()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.waitForURL((url) => url.href !== before, { timeout: 20_000 })
+}
+
+/**
+ * Turn back at the id service, and see where that leads: what the server said
+ * to the last request for a page, or nothing if the app sent them away again.
+ * It is not opened a second time, as an app may say what went wrong only once.
+ */
+export const turnedAway = async (page: Page, app: Site): Promise<Opened | undefined> => {
+  let last: Response | undefined
+  const watch = (response: Response) => {
+    if (!response.request().isNavigationRequest() || response.frame() !== page.mainFrame()) return
+    if (response.status() < 300 || response.status() >= 400) last = response
+  }
+  page.on('response', watch)
+  try {
+    await settling(page, () => turnBack(page, app))
+  } finally {
+    page.off('response', watch)
+  }
+  return last && isAt(page.url(), app) ? { url: page.url(), response: last } : undefined
+}
+
+/**
+ * Open the page an app has for a sign-in that went wrong. For an app that sends
+ * everybody straight on, it may be all it ever shows to someone signed out. The
+ * report says so where there is none.
+ */
+export const openTurnedAway = async (page: Page, app: Site): Promise<Opened | undefined> => {
+  const opened = await turnedAway(page, app)
+  if (opened && /html/.test(opened.response.headers()['content-type'] ?? '')) return opened
+  notePartial('Somebody who turned back at the id service was shown no page of it, so none was looked at.')
+  return undefined
+}
+
+/** Say in the report that a check could not look at everything there is, and what it left out. */
+const notePartial = (description: string): void => {
+  const { annotations } = test.info()
+  const said = annotations.find(({ type }) => type === PARTIAL)
+  if (!said) annotations.push({ type: PARTIAL, description })
+  else if (!said.description?.includes(description)) said.description = `${said.description} ${description}`
 }
 
 /** Something to set up in a browser before it opens anything, such as a watch on what it is sent. */
@@ -125,7 +194,9 @@ export type Begin = (page: Page) => unknown
 /**
  * Visit every page twice: as someone signed out, in a browser of their own, and
  * as whoever `page` is. `begin` is for that browser; `page` is the caller's to
- * set up.
+ * set up. Someone signed out also turns back at the id service, for the page
+ * that nothing links to, and that an app which sends everybody straight there
+ * may have in place of any other.
  */
 export const eachPageEitherWay = async (
   page: Page,
@@ -138,24 +209,53 @@ export const eachPageEitherWay = async (
   const stranger = await context.newPage()
   await begin?.(stranger)
   await eachPage(stranger, app, (opened) => look(stranger, opened, 'signed out'), options)
+  // Looked at whatever its address: one that was open already may have more to say now.
+  const opened = await openTurnedAway(stranger, app)
+  if (opened) await look(stranger, opened, 'signed out')
   await context.close()
   await eachPage(page, app, (opened) => look(page, opened, 'signed in'), { memberPages: true, ...options })
 }
 
+/** Where someone ends up who is sent to sign in, or away. */
+const ELSEWHERE = 'elsewhere'
+
 /**
  * What asking for a member page comes to: the page, or wherever the app sends
  * someone instead. The one thing every app says about who it thinks is there.
+ * Whoever was sent to sign in on the way was not taken for someone signed in,
+ * whatever page they were left at after that.
  */
 export const landingOf = async (page: Page, app: App): Promise<string> => {
-  const opened = await open(page, pageAt(app, app.memberPages[0])).catch((error: Error) => {
-    // Sent to sign in, and back, and to sign in again: not let in.
-    if (/ERR_TOO_MANY_REDIRECTS/.test(error.message)) return undefined
-    throw error
-  })
-  if (!opened) return 'elsewhere'
+  let isAsked = false
+  const signIn = new URL(pageAt(app, app.signIn)).pathname
+  const watch = (request: Request) => {
+    if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return
+    const url = new URL(request.url())
+    if (isAt(url, deployment.id) || (isAt(url, app) && url.pathname === signIn)) isAsked = true
+  }
+  page.on('request', watch)
+  const opened = await open(page, pageAt(app, app.memberPages[0]))
+    .catch((error: Error) => {
+      // Sent to sign in, and back, and to sign in again: not let in.
+      if (/ERR_TOO_MANY_REDIRECTS/.test(error.message)) return undefined
+      throw error
+    })
+    .finally(() => page.off('request', watch))
+  if (!opened || isAsked) return ELSEWHERE
   const { response } = opened
   if (response.status() >= 400) return String(response.status())
-  return isAt(page.url(), app) ? new URL(page.url()).pathname : 'elsewhere'
+  return isAt(page.url(), app) ? new URL(page.url()).pathname : ELSEWHERE
+}
+
+/**
+ * That an app takes whoever has this browser for someone signed in. `stranger`
+ * is where the member page took them when they were not.
+ */
+export const expectSignedIn = async (page: Page, app: App, stranger: string, message: string): Promise<void> => {
+  const landed = await landingOf(page, app)
+  expect(landed, message).not.toBe(stranger)
+  expect(landed, `${message}: they are sent to sign in again`).not.toBe(ELSEWHERE)
+  expect(landed, `${message}: something broke`).not.toMatch(/^5\d\d$/)
 }
 
 /**

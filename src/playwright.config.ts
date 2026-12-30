@@ -27,12 +27,13 @@ export default defineConfig({
   use: { trace: 'retain-on-failure', actionTimeout: 15_000, navigationTimeout: 30_000 },
   projects: [{ name: deployment.mode, use: { ...devices['Desktop Chrome'] } }],
   // One after another, so each finds the ones before it up.
+  globalSetup: path.join(import.meta.dirname, 'warm.js'),
   webServer: deployment.servers.map(({ name, command, cwd, env, ready }) => ({
     name,
     command,
     cwd,
     env,
-    url: ready,
+    ...(typeof ready === 'number' ? { port: ready } : { url: ready }),
     timeout: 120_000,
     // One left running may be another build, or have another's people in it.
     reuseExistingServer: false,

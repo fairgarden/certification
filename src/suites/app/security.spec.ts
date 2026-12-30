@@ -178,6 +178,9 @@ test.describe('security', { tag: tagOf('security') }, () => {
       const answer = await stoppedAtCallback(again)
       expect(answer.searchParams.get('iss'), 'who the id service says it is').toBe(id.url)
       change(answer)
+      // Nobody the id service knows from here on: an app may refuse it and ask again
+      // from the start, and by its session they would be signed in as they should be.
+      for (const { name, domain, path } of known) await again.context().clearCookies({ name, domain, path })
       await again.goto(answer.href).catch(() => {})
       // Seen without the id service's session, which would sign them in again.
       const left = await (await otherBrowser(context, await again.context().cookies(app.url))).newPage()
@@ -202,10 +205,11 @@ test.describe('security', { tag: tagOf('security') }, () => {
     test.slow()
     await newPerson(page, 'scripts')
     await settleIn(page, app)
-    expectNone(
-      await scriptsRun(page, [...app.pages, ...app.memberPages, app.callback].map((path) => pageAt(app, path))),
-      'A script in its address runs on'
-    )
+    const urls = [...app.pages, ...app.memberPages, app.callback].map((path) => pageAt(app, path))
+    // And as someone signed out: what went wrong with a sign-in is often said from the address, and to nobody else.
+    const stranger = await (await otherBrowser(page.context())).newPage()
+    expectNone([...(await scriptsRun(page, urls)), ...(await scriptsRun(stranger, urls))], 'A script in its address runs on')
+    await stranger.context().close()
   })
 
   test('shows no files or workings of its own', async ({ request }) => {
